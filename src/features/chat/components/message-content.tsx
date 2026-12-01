@@ -17,17 +17,17 @@ function renderInlineContent(
   keyPrefix = 'inline',
 ): React.ReactNode[] {
   // Regex khớp với:
-  // 1. Trích dẫn dạng [^1] hoặc [1]
+  // 1. Trích dẫn dạng [^1], [1] hoặc [R1] (marker từ AI service)
   // 2. Bold text dạng **text**
   // 3. Inline code `text`
-  const tokenRegex = /(\[\^?\d+\]|\*\*[^*]+\*\*|`[^`]+`)/g
+  const tokenRegex = /(\[\^?R?\d+\]|\*\*[^*]+\*\*|`[^`]+`)/gi
   const parts = text.split(tokenRegex)
 
   return parts.map((part, idx) => {
     const key = `${keyPrefix}-${idx}`
 
-    // Khớp trích dẫn dạng [^1] hoặc [1]
-    const citationMatch = part.match(/^\[\^?(\d+)\]$/)
+    // Khớp trích dẫn dạng [^1], [1] hoặc [R1]
+    const citationMatch = part.match(/^\[\^?R?(\d+)\]$/i)
     if (citationMatch && citationMatch[1]) {
       const citationIndex = parseInt(citationMatch[1], 10)
       const foundCitation = citations?.find((c) => c.index === citationIndex)
