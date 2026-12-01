@@ -169,6 +169,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
   const [completedThinking, setCompletedThinking] =
     React.useState<CompletedThinking | null>(null)
   const streamAbortRef = React.useRef<(() => void) | null>(null)
+  const lastQuestionRef = React.useRef<string | null>(null)
   // Bản sao steps của stream đang chạy (đọc được trong handler sau khi setStreaming(null))
   const streamingStepsRef = React.useRef<ThinkingStep[]>([])
 
