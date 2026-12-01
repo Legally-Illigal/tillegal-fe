@@ -1,6 +1,10 @@
 import * as React from 'react'
 import { CitationBadge, type CitationItem } from '@/features/citation'
 
+// Các nhãn mục chuẩn trong content từ AI service (có thể bọc ** hoặc # tùy model).
+const SECTION_LABELS =
+  /^(\*\*|#\s*)?(Câu trả lời|Nguồn tham khảo|Kết quả kiểm chứng|Giới hạn|Lưu ý)(\*\*|:)?\s*$/i
+
 export interface MessageContentProps {
   content: string
   citations?: CitationItem[] | null
@@ -88,7 +92,6 @@ export function MessageContent({
   citations,
   onSelectCitation,
 }: MessageContentProps) {
-  // Tách nội dung theo từng dòng
   const lines = content.split('\n')
 
   return (
@@ -100,6 +103,23 @@ export function MessageContent({
         // Dòng trống
         if (!trimmed) {
           return <div key={lineKey} className="h-2" />
+        }
+
+        // Nhãn mục chuẩn từ AI service: render thành heading nhỏ gọn.
+        if (SECTION_LABELS.test(trimmed)) {
+          // Mục "Nguồn tham khảo" trùng lặp với thẻ trích dẫn bên dưới -> ẩn đi.
+          if (trimmed.replace(/\*|#|:/g, '').trim() === 'Nguồn tham khảo') {
+            return null
+          }
+          return (
+            <div
+              key={lineKey}
+              className="text-muted-foreground mt-3 mb-0.5 flex items-center gap-2 text-[11px] font-semibold tracking-wide uppercase first:mt-0"
+            >
+              {trimmed.replace(/\*|#|:/g, '').trim()}
+              <span className="bg-border h-px flex-1" />
+            </div>
+          )
         }
 
         // Header cấp 3 (### )
@@ -150,6 +170,23 @@ export function MessageContent({
                 lineKey,
               )}
             </h2>
+          )
+        }
+
+        // Bullet • (dùng trong mục kiểm chứng/giới hạn): nhạt hơn bullet chính.
+        if (trimmed.startsWith('•')) {
+          return (
+            <div key={lineKey} className="text-muted-foreground flex items-start gap-1.5 pl-2 text-[13px]">
+              <span className="mt-1.5 size-1 shrink-0 rounded-full bg-current opacity-60" />
+              <div className="flex-1">
+                {renderInlineContent(
+                  trimmed.slice(1).trim(),
+                  citations,
+                  onSelectCitation,
+                  lineKey,
+                )}
+              </div>
+            </div>
           )
         }
 
