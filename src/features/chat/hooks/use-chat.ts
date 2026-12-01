@@ -919,6 +919,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
             status: 'error',
             label: null,
             error: streamResult.error.message,
+            steps: streamingStepsRef.current,
           })
           return
         }
@@ -929,6 +930,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
             status: 'error',
             label: null,
             error: 'Luồng phản hồi kết thúc đột ngột. Vui lòng thử lại.',
+            steps: streamingStepsRef.current,
           })
           return
         }
