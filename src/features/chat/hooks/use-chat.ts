@@ -26,6 +26,18 @@ import {
 import { isLawyerUser } from '../utils/workflow-helpers'
 import { buildMessageThread } from '../utils/message-tree'
 
+export interface ThinkingStep {
+  stage: string
+  label: string
+  /** Thời điểm nhận event (epoch ms) */
+  at: number
+}
+
+export interface CompletedThinking {
+  steps: ThinkingStep[]
+  durationMs: number
+}
+
 export interface StreamingState {
   /** connecting: chưa nhận event nào; streaming: đang chạy workflow */
   status: 'connecting' | 'streaming' | 'error' | 'stopped'
@@ -33,6 +45,8 @@ export interface StreamingState {
   label: string | null
   /** Thông báo lỗi khi status === 'error' */
   error: string | null
+  /** Các bước hệ thống đã thực hiện / đang thực hiện (panel thinking) */
+  steps: ThinkingStep[]
 }
 
 export interface UseChatReturn {
@@ -57,6 +71,8 @@ export interface UseChatReturn {
   sendMessage: (content: string) => Promise<void>
   /** Trạng thái luồng SSE hiện tại (null khi không streaming) */
   streaming: StreamingState | null
+  /** Bảng thinking của lượt trả lời vừa hoàn tất (hiển thị thu gọn) */
+  completedThinking: CompletedThinking | null
   /** Dừng luồng SSE đang chạy */
   stopStreaming: () => void
   /** Gửi lại câu hỏi gần nhất sau khi luồng lỗi */
@@ -149,8 +165,12 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
 
   // Trạng thái luồng SSE khi gửi câu hỏi (null = không streaming)
   const [streaming, setStreaming] = React.useState<StreamingState | null>(null)
+  // Bảng thinking của lượt vừa xong (hiển thị thu gọn tới khi hỏi câu mới)
+  const [completedThinking, setCompletedThinking] =
+    React.useState<CompletedThinking | null>(null)
   const streamAbortRef = React.useRef<(() => void) | null>(null)
-  const lastQuestionRef = React.useRef<string | null>(null)
+  // Bản sao steps của stream đang chạy (đọc được trong handler sau khi setStreaming(null))
+  const streamingStepsRef = React.useRef<ThinkingStep[]>([])
 
   // Danh sách toàn bộ tin nhắn gốc của cuộc hội thoại hiện tại (từ backend DB)
   const rawMessagesRef = React.useRef<ConversationMessage[]>([])
@@ -372,6 +392,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         return
       }
       setActiveConversationId(id)
+      setCompletedThinking(null)
     },
     [conversations, userId],
   )
@@ -384,6 +405,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     setAttachments([])
     setUploadTasks([])
     setError(null)
+    setCompletedThinking(null)
   }, [])
 
   const deleteConversation = React.useCallback(
@@ -808,7 +830,10 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         } = { done: null, error: null, citations: null }
         let receivedAnyEvent = false
 
-        setStreaming({ status: 'connecting', label: null, error: null })
+        setStreaming({ status: 'connecting', label: null, error: null, steps: [] })
+        streamingStepsRef.current = []
+        setCompletedThinking(null)
+        const thinkingStartRef = { current: Date.now() }
 
         const handle = askQuestionStream(
           convId,
@@ -816,14 +841,26 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
           {
             onMeta: () => {
               receivedAnyEvent = true
+              thinkingStartRef.current = Date.now()
             },
             onStatus: (status) => {
               receivedAnyEvent = true
-              setStreaming((prev) =>
-                prev
-                  ? { ...prev, status: 'streaming', label: status.label || prev.label }
-                  : prev,
-              )
+              setStreaming((prev) => {
+                if (!prev) return prev
+                const step: ThinkingStep = {
+                  stage: status.stage,
+                  label: status.label || status.stage,
+                  at: Date.now(),
+                }
+                const steps = prev.steps
+                // Bỏ qua event trùng nhãn liên tiếp (nhiều node cùng stage)
+                if (steps.length > 0 && steps[steps.length - 1].label === step.label) {
+                  return prev
+                }
+                const nextSteps = [...steps, step]
+                streamingStepsRef.current = nextSteps
+                return { ...prev, status: 'streaming', label: step.label, steps: nextSteps }
+              })
             },
             onCitations: (citations) => {
               streamResult.citations = citations
@@ -929,7 +966,12 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
           ])
         }
 
+        // Lưu bảng thinking của lượt vừa xong rồi mới tắt bubble streaming
+        const steps = streamingStepsRef.current
         setStreaming(null)
+        setCompletedThinking(
+          steps.length > 0 ? { steps, durationMs: Date.now() - thinkingStartRef.current } : null,
+        )
         const finalMessages = buildMessageThread(
           rawMessagesRef.current,
           activeBranchMapRef.current,
@@ -1168,6 +1210,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     selectCitation,
     sendMessage,
     streaming,
+    completedThinking,
     stopStreaming,
     retryLastMessage,
     createNewChat,

@@ -13,7 +13,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { CitationItem } from '@/features/citation'
 import type { ConversationMessage } from '../types/chat.types'
-import type { StreamingState } from '../hooks/use-chat'
+import type { CompletedThinking, StreamingState } from '../hooks/use-chat'
+import { CompletedThinkingPanel, ThinkingPanel } from './thinking-panel'
 import { MessageItem } from './message-item'
 
 export interface MessageListProps {
@@ -21,6 +22,8 @@ export interface MessageListProps {
   isLoading: boolean
   /** Trạng thái luồng SSE hiện tại (hiển thị bubble tiến trình/lỗi) */
   streaming?: StreamingState | null
+  /** Bảng thinking của lượt trả lời vừa hoàn tất */
+  completedThinking?: CompletedThinking | null
   /** Gửi lại câu hỏi sau khi luồng lỗi */
   onRetryStream?: () => void
   onSelectCitation?: (citation: CitationItem) => void
@@ -79,6 +82,7 @@ export function MessageList({
   messages,
   isLoading,
   streaming,
+  completedThinking,
   onRetryStream,
   onSelectCitation,
   onSelectScenario,
@@ -184,6 +188,9 @@ export function MessageList({
         />
       ))}
 
+      {/* Thinking thu gọn của lượt trả lời vừa hoàn tất (chưa persist) */}
+      {completedThinking && !streaming && <CompletedThinkingPanel thinking={completedThinking} />}
+
       {/* Streaming assistant bubble: tiến trình SSE / lỗi / đã dừng */}
       {streaming && (
         <div className="flex w-full gap-3 py-4">
@@ -237,16 +244,17 @@ export function MessageList({
                   <span className="inline-block size-2 rounded-full bg-zinc-400" />
                   <span>Đã dừng. Không có phản hồi nào được lưu.</span>
                 </div>
-              ) : (
+              ) : streaming.steps.length === 0 ? (
                 <div className="text-foreground flex items-center gap-2 text-xs font-medium">
                   <Loader2 className="text-primary size-4 animate-spin" />
                   <span>
-                    {streaming.label ||
-                      (isLawyer
-                        ? 'Đang điều phối các Agent chuyên trách phân tích vụ việc...'
-                        : 'Đang tra cứu văn bản pháp luật...')}
+                    {isLawyer
+                      ? 'Đang điều phối các Agent chuyên trách phân tích vụ việc...'
+                      : 'Đang xử lý câu hỏi...'}
                   </span>
                 </div>
+              ) : (
+                <ThinkingPanel steps={streaming.steps} active />
               )}
             </div>
           </div>

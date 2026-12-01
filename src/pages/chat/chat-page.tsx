@@ -66,6 +66,7 @@ export function ChatPage() {
     selectCitation,
     sendMessage,
     streaming,
+    completedThinking,
     stopStreaming,
     retryLastMessage,
     createNewChat,
@@ -332,6 +333,7 @@ export function ChatPage() {
             messages={messages}
             isLoading={isLoading}
             streaming={streaming}
+            completedThinking={completedThinking}
             onRetryStream={retryLastMessage}
             onSelectCitation={selectCitation}
             onSelectScenario={sendMessage}
