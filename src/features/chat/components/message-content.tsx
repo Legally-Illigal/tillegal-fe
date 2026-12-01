@@ -5,10 +5,36 @@ import { CitationBadge, type CitationItem } from '@/features/citation'
 const SECTION_LABELS =
   /^(\*\*|#\s*)?(Câu trả lời|Nguồn tham khảo|Kết quả kiểm chứng|Giới hạn|Lưu ý)(\*\*|:)?\s*$/i
 
+/**
+ * Người dùng thường chỉ cần câu trả lời + marker [Rn]: bỏ nhãn "Câu trả lời"
+ * và toàn bộ phần kiểm chứng/giới hạn sau câu trả lời. Luật sư giữ đầy đủ.
+ */
+function stripAnswerOnlySections(content: string): string {
+  const kept: string[] = []
+  let inAnswer = false
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    const label = SECTION_LABELS.exec(trimmed)?.[2]?.toLowerCase()
+    if (label === 'câu trả lời') {
+      inAnswer = true
+      continue
+    }
+    if (label && label !== 'nguồn tham khảo') {
+      inAnswer = false
+      continue
+    }
+    if (label === 'nguồn tham khảo') continue
+    if (inAnswer) kept.push(line)
+  }
+  return kept.join('\n').trim() || content
+}
+
 export interface MessageContentProps {
   content: string
   citations?: CitationItem[] | null
   onSelectCitation?: (citation: CitationItem) => void
+  /** Luật sư được xem đầy đủ kiểm chứng/giới hạn; user thường chỉ cần câu trả lời + [Rn]. */
+  isLawyer?: boolean
 }
 
 /**
@@ -91,8 +117,9 @@ export function MessageContent({
   content,
   citations,
   onSelectCitation,
+  isLawyer = false,
 }: MessageContentProps) {
-  const lines = content.split('\n')
+  const lines = (isLawyer ? content : stripAnswerOnlySections(content)).split('\n')
 
   return (
     <div className="text-foreground/90 space-y-2 font-sans text-xs leading-relaxed break-words sm:text-sm">

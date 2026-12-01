@@ -308,10 +308,11 @@ export function MessageItem({
                 content={message.content}
                 citations={message.citations}
                 onSelectCitation={onSelectCitation}
+                isLawyer={isLawyer}
               />
 
-              {/* Citations section if provided */}
-              {message.citations && message.citations.length > 0 && (
+              {/* Citations section if provided (luật sư; user thường bấm [Rn]) */}
+              {isLawyer && message.citations && message.citations.length > 0 && (
                 <div className="border-border/60 mt-4 border-t pt-3">
                   <div className="mb-2 flex items-center justify-between">
                     <div className="text-foreground flex items-center gap-1.5 text-xs font-semibold">
