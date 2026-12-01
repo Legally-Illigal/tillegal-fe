@@ -1,4 +1,4 @@
-import { apiClient, type BlobResponse } from '@/lib/api/client'
+import { apiClient, type BlobResponse, type StreamHandle } from '@/lib/api/client'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 import { ApiError } from '@/lib/api/types'
 import type { CitationItem } from '@/features/citation'
@@ -358,6 +358,119 @@ Hệ thống trợ lý pháp luật Tillegal đã ghi nhận tình huống: *"**
 *Lưu ý: Các thông tin giải đáp của trợ lý AI chỉ mang tính chất tham khảo cơ sở pháp lý, không thay thế cho ý kiến tư vấn chính thức từ Luật sư hoặc Văn phòng luật.*`,
     citations: [],
   }
+}
+
+export interface ChatStreamMeta {
+  request_id: string
+  run_id: string
+  workflow_mode: string
+  as_of_date: string
+}
+
+export interface ChatStreamStatus {
+  stage: string
+  label: string
+  at: string
+}
+
+export interface ChatStreamDone {
+  content: string
+  workflow_status?: string
+  verification_status?: string
+  request_id?: string
+  run_id?: string
+  assistantMessageId: string
+  conversationId: string
+}
+
+export interface ChatStreamErrorPayload {
+  code: string
+  message: string
+  retryable?: boolean
+}
+
+export interface AskQuestionStreamHandlers {
+  onMeta?: (meta: ChatStreamMeta) => void
+  onStatus?: (status: ChatStreamStatus) => void
+  onCitations?: (citations: CitationItem[]) => void
+  onDone?: (data: ChatStreamDone) => void
+  onError?: (error: ChatStreamErrorPayload) => void
+}
+
+export interface AskQuestionStreamBody {
+  content: string
+  parentMessageId?: string | null
+  workflowMode?: WorkflowMode | null
+}
+
+/**
+ * Gửi câu hỏi và tiêu thụ luồng SSE từ endpoint
+ * POST /conversations/{id}/messages/stream.
+ *
+ * Trả về StreamHandle (abort/done). Không throw trực tiếp: lỗi HTTP/mạng/abort
+ * được báo qua `handle.done` (Promise reject), còn event `error` từ server
+ * được đưa vào handler `onError`.
+ */
+export function askQuestionStream(
+  conversationId: string,
+  body: AskQuestionStreamBody,
+  handlers: AskQuestionStreamHandlers,
+): StreamHandle {
+  const payload: Record<string, unknown> = { role: 'user', content: body.content }
+  if (body.parentMessageId) payload.parentMessageId = body.parentMessageId
+  if (body.workflowMode) payload.workflowMode = body.workflowMode
+
+  return apiClient.postStream<{ event: string; data: string }>(
+    API_ENDPOINTS.conversations.messagesStream(conversationId),
+    payload,
+    {
+      onEvent: ({ event, data }) => {
+        let parsed: unknown = null
+        if (data) {
+          try {
+            parsed = JSON.parse(data)
+          } catch {
+            parsed = null
+          }
+        }
+        const obj = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<
+          string,
+          unknown
+        >
+
+        switch (event) {
+          case 'meta':
+            handlers.onMeta?.(obj as unknown as ChatStreamMeta)
+            break
+          case 'status':
+            handlers.onStatus?.(obj as unknown as ChatStreamStatus)
+            break
+          case 'citations': {
+            const list = Array.isArray(obj.citations) ? obj.citations : []
+            handlers.onCitations?.(list as CitationItem[])
+            break
+          }
+          case 'done':
+            handlers.onDone?.(obj as unknown as ChatStreamDone)
+            break
+          case 'error': {
+            const err = (
+              obj.error && typeof obj.error === 'object' ? obj.error : {}
+            ) as Record<string, unknown>
+            handlers.onError?.({
+              code: String(err.code ?? 'unknown_error'),
+              message: String(err.message ?? 'Đã xảy ra lỗi khi xử lý câu hỏi'),
+              retryable: Boolean(err.retryable),
+            })
+            break
+          }
+          default:
+            // Sự kiện không nhận dạng được: bỏ qua để tương thích phiên bản mới
+            break
+        }
+      },
+    },
+  )
 }
 
 export const chatApi = {

@@ -5,7 +5,13 @@ import type { CitationItem } from '@/features/citation'
 import { apiClient } from '@/lib/api/client'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 import { ApiError } from '@/lib/api/types'
-import { chatApi, generateAssistantReply, normalizeMessage } from '../api/chat-api'
+import {
+  chatApi,
+  askQuestionStream,
+  generateAssistantReply,
+  normalizeMessage,
+} from '../api/chat-api'
+import type { ChatStreamDone } from '../api/chat-api'
 import type {
   AttachmentUploadTask,
   Conversation,
@@ -19,6 +25,15 @@ import {
 } from '../utils/attachment-helpers'
 import { isLawyerUser } from '../utils/workflow-helpers'
 import { buildMessageThread } from '../utils/message-tree'
+
+export interface StreamingState {
+  /** connecting: chưa nhận event nào; streaming: đang chạy workflow */
+  status: 'connecting' | 'streaming' | 'error' | 'stopped'
+  /** Nhãn tiến trình hiện tại từ event `status` (ví dụ "Đang tra cứu văn bản...") */
+  label: string | null
+  /** Thông báo lỗi khi status === 'error' */
+  error: string | null
+}
 
 export interface UseChatReturn {
   conversations: Conversation[]
@@ -40,6 +55,12 @@ export interface UseChatReturn {
   setIsCitationDrawerOpen: (open: boolean) => void
   selectCitation: (citation: CitationItem) => void
   sendMessage: (content: string) => Promise<void>
+  /** Trạng thái luồng SSE hiện tại (null khi không streaming) */
+  streaming: StreamingState | null
+  /** Dừng luồng SSE đang chạy */
+  stopStreaming: () => void
+  /** Gửi lại câu hỏi gần nhất sau khi luồng lỗi */
+  retryLastMessage: () => void
   createNewChat: () => void
   selectConversation: (id: string) => Promise<void>
   deleteConversation: (id: string) => Promise<void>
@@ -125,6 +146,11 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
   >(null)
   const [isLoading, setIsLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+
+  // Trạng thái luồng SSE khi gửi câu hỏi (null = không streaming)
+  const [streaming, setStreaming] = React.useState<StreamingState | null>(null)
+  const streamAbortRef = React.useRef<(() => void) | null>(null)
+  const lastQuestionRef = React.useRef<string | null>(null)
 
   // Danh sách toàn bộ tin nhắn gốc của cuộc hội thoại hiện tại (từ backend DB)
   const rawMessagesRef = React.useRef<ConversationMessage[]>([])
@@ -692,6 +718,10 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     [isLoading, userId],
   )
 
+  const stopStreaming = React.useCallback(() => {
+    streamAbortRef.current?.()
+  }, [])
+
   const sendMessage = React.useCallback(
     async (content: string) => {
       const trimmed = content.trim()
@@ -699,6 +729,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
 
       isSendingRef.current = true
       setError(null)
+      lastQuestionRef.current = trimmed
 
       const tempId = `temp-${Date.now()}`
       const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null
@@ -740,24 +771,165 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
           ])
         }
 
-        // Gửi câu hỏi đến backend (kèm parentMessageId để backend lưu mối quan hệ phân nhánh)
-        const response = await chatApi.askQuestion(
+        /**
+         * Luồng dự phòng (backend cũ không hỗ trợ SSE): dùng askQuestion như trước.
+         */
+        const runLegacyPath = async (legacyConvId: string) => {
+          // Gửi câu hỏi đến backend (kèm parentMessageId để backend lưu mối quan hệ phân nhánh)
+          const response = await chatApi.askQuestion(
+            legacyConvId,
+            trimmed,
+            parentMessageId,
+            workflowMode,
+          )
+
+          // Cập nhật lại tin nhắn chính thức từ backend vào rawMessagesRef
+          const newItems: ConversationMessage[] = []
+          if (response.userMessage) newItems.push(response.userMessage)
+          if (response.assistantMessage) newItems.push(response.assistantMessage)
+
+          rawMessagesRef.current = deduplicateMessages([
+            ...rawMessagesRef.current.filter((m) => m && m.id !== tempId),
+            ...newItems,
+          ])
+
+          const finalMessages = buildMessageThread(
+            rawMessagesRef.current,
+            activeBranchMapRef.current,
+          )
+          setMessages(finalMessages)
+        }
+
+        // ----- Luồng streaming (SSE) -----
+        const streamResult: {
+          done: ChatStreamDone | null
+          error: { code: string; message: string } | null
+          citations: CitationItem[] | null
+        } = { done: null, error: null, citations: null }
+        let receivedAnyEvent = false
+
+        setStreaming({ status: 'connecting', label: null, error: null })
+
+        const handle = askQuestionStream(
           convId,
-          trimmed,
-          parentMessageId,
-          workflowMode,
+          { content: trimmed, parentMessageId, workflowMode },
+          {
+            onMeta: () => {
+              receivedAnyEvent = true
+            },
+            onStatus: (status) => {
+              receivedAnyEvent = true
+              setStreaming((prev) =>
+                prev
+                  ? { ...prev, status: 'streaming', label: status.label || prev.label }
+                  : prev,
+              )
+            },
+            onCitations: (citations) => {
+              streamResult.citations = citations
+            },
+            onDone: (data) => {
+              streamResult.done = data
+            },
+            onError: (err) => {
+              streamResult.error = { code: err.code, message: err.message }
+            },
+          },
         )
+        streamAbortRef.current = handle.abort
 
-        // Cập nhật lại tin nhắn chính thức từ backend vào rawMessagesRef
-        const newItems: ConversationMessage[] = []
-        if (response.userMessage) newItems.push(response.userMessage)
-        if (response.assistantMessage) newItems.push(response.assistantMessage)
+        try {
+          await handle.done
+        } catch (streamErr) {
+          const aborted = streamErr instanceof ApiError && streamErr.status === 499
 
-        rawMessagesRef.current = deduplicateMessages([
-          ...rawMessagesRef.current.filter((m) => m && m.id !== tempId),
-          ...newItems,
-        ])
+          if (!receivedAnyEvent && !aborted) {
+            // Backend cũ (404/501...) hoặc lỗi mạng trước event đầu → fallback
+            setStreaming(null)
+            await runLegacyPath(convId)
+            return
+          }
 
+          if (aborted) {
+            // Người dùng chủ động dừng: không lưu gì thêm vào trạng thái hội thoại
+            setStreaming((prev) =>
+              prev ? { ...prev, status: 'stopped', label: null } : prev,
+            )
+            return
+          }
+
+          // Lỗi xảy ra giữa luồng (sau khi đã có event) → hiển thị trong bubble
+          setStreaming((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'error',
+                  label: null,
+                  error:
+                    (streamErr as Error).message ||
+                    'Lỗi kết nối máy chủ khi nhận phản hồi',
+                }
+              : prev,
+          )
+          return
+        } finally {
+          streamAbortRef.current = null
+        }
+
+        if (streamResult.error) {
+          setStreaming({
+            status: 'error',
+            label: null,
+            error: streamResult.error.message,
+          })
+          return
+        }
+
+        if (!streamResult.done) {
+          // Stream kết thúc đột ngột mà không có event done/error
+          setStreaming({
+            status: 'error',
+            label: null,
+            error: 'Luồng phản hồi kết thúc đột ngột. Vui lòng thử lại.',
+          })
+          return
+        }
+
+        // ----- Done: thay thế bubble tạm bằng nội dung đầy đủ -----
+        const doneData: ChatStreamDone = streamResult.done
+        const assistantMessage: ConversationMessage = {
+          id: doneData.assistantMessageId || `asst-${Date.now()}`,
+          conversationId: doneData.conversationId || convId,
+          parentMessageId,
+          role: 'assistant',
+          content: doneData.content,
+          citations: streamResult.citations,
+          createdAt: new Date().toISOString(),
+          workflowMode,
+        }
+
+        try {
+          // Làm mới tin nhắn từ máy chủ để lấy userMessage chính thức (ID thật)
+          const remoteMessages = await chatApi.getMessages(convId)
+          const deduplicated = deduplicateMessages(
+            Array.isArray(remoteMessages) ? remoteMessages : [],
+          )
+          if (deduplicated.length > 0) {
+            rawMessagesRef.current = deduplicated
+          } else {
+            rawMessagesRef.current = deduplicateMessages([
+              ...rawMessagesRef.current.filter((m) => m && m.id !== tempId),
+              assistantMessage,
+            ])
+          }
+        } catch {
+          rawMessagesRef.current = deduplicateMessages([
+            ...rawMessagesRef.current.filter((m) => m && m.id !== tempId),
+            assistantMessage,
+          ])
+        }
+
+        setStreaming(null)
         const finalMessages = buildMessageThread(
           rawMessagesRef.current,
           activeBranchMapRef.current,
@@ -781,6 +953,14 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     },
     [activeConversationId, isLoading, messages, userId, workflowMode],
   )
+
+  const retryLastMessage = React.useCallback(() => {
+    const content = lastQuestionRef.current
+    if (content) {
+      setStreaming(null)
+      void sendMessage(content)
+    }
+  }, [sendMessage])
 
   const refreshAttachments = React.useCallback(async () => {
     if (!activeConversationId) return
@@ -987,6 +1167,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     setIsCitationDrawerOpen,
     selectCitation,
     sendMessage,
+    streaming,
+    stopStreaming,
+    retryLastMessage,
     createNewChat,
     selectConversation,
     deleteConversation,

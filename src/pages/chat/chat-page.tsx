@@ -65,6 +65,9 @@ export function ChatPage() {
     setIsCitationDrawerOpen,
     selectCitation,
     sendMessage,
+    streaming,
+    stopStreaming,
+    retryLastMessage,
     createNewChat,
     selectConversation,
     deleteConversation,
@@ -328,6 +331,8 @@ export function ChatPage() {
           <MessageList
             messages={messages}
             isLoading={isLoading}
+            streaming={streaming}
+            onRetryStream={retryLastMessage}
             onSelectCitation={selectCitation}
             onSelectScenario={sendMessage}
             onEditMessage={editMessage}
@@ -343,6 +348,7 @@ export function ChatPage() {
           <ChatInput
             onSend={sendMessage}
             isLoading={isLoading}
+            onStop={stopStreaming}
             attachments={attachments}
             uploadTasks={uploadTasks}
             isUploadingAttachment={isUploadingAttachment}

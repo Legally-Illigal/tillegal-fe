@@ -1,4 +1,4 @@
-import { ArrowUp, FileText, Loader2, Paperclip, Sparkles, X } from 'lucide-react'
+import { ArrowUp, FileText, Loader2, Paperclip, Sparkles, Square, X } from 'lucide-react'
 import * as React from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,8 @@ export interface ChatInputProps {
   attachments?: ConversationAttachment[]
   uploadTasks?: AttachmentUploadTask[]
   isUploadingAttachment?: boolean
+  /** Dừng luồng SSE đang chạy (hiển thị nút Stop khi đang loading) */
+  onStop?: () => void
   onUploadFiles?: (files: FileList | File[]) => void | Promise<void>
   onOpenAttachments?: () => void
   onDeleteAttachment?: (attachmentId: string) => void | Promise<void>
@@ -46,6 +48,7 @@ export function ChatInput({
   attachments = [],
   uploadTasks = [],
   isUploadingAttachment = false,
+  onStop,
   onUploadFiles,
   onOpenAttachments,
   onDeleteAttachment,
@@ -280,19 +283,33 @@ export function ChatInput({
             </span>
           </div>
 
-          <Button
-            type="submit"
-            size="icon-sm"
-            disabled={!content.trim() || isLoading || disabled}
-            className="ml-auto rounded-xl shadow-xs transition-all"
-            aria-label="Gửi câu hỏi"
-          >
-            {isLoading ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <ArrowUp className="size-4" />
-            )}
-          </Button>
+          {isLoading && onStop ? (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="destructive"
+              onClick={onStop}
+              className="ml-auto rounded-xl shadow-xs transition-all"
+              aria-label="Dừng tạo câu trả lời"
+              title="Dừng tạo câu trả lời"
+            >
+              <Square className="size-3.5 fill-current" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon-sm"
+              disabled={!content.trim() || isLoading || disabled}
+              className="ml-auto rounded-xl shadow-xs transition-all"
+              aria-label="Gửi câu hỏi"
+            >
+              {isLoading ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <ArrowUp className="size-4" />
+              )}
+            </Button>
+          )}
         </div>
       </form>
     </div>

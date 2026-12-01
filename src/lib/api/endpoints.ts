@@ -19,6 +19,7 @@ export const API_ENDPOINTS = {
     detail: (id: string) => `/conversations/${id}`,
     fork: (id: string) => `/conversations/${id}/fork`,
     messages: (id: string) => `/conversations/${id}/messages`,
+    messagesStream: (id: string) => `/conversations/${id}/messages/stream`,
     messageDetail: (conversationId: string, messageId: string) =>
       `/conversations/${conversationId}/messages/${messageId}`,
     attachments: (id: string) => `/conversations/${id}/attachments`,

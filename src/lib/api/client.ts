@@ -1,4 +1,5 @@
 ﻿import { env } from '@/config/env'
+import { SseParser, type SseFrame } from './sse'
 import { ApiError, type ProblemDetails } from './types'
 
 const ACCESS_TOKEN_KEY = 'tillegal_access_token'
@@ -28,6 +29,41 @@ export interface UploadRequestOptions extends Omit<RequestOptions, 'body' | 'met
 export interface BlobResponse {
   blob: Blob
   fileName?: string
+}
+
+export type { SseFrame }
+
+export interface StreamEvent {
+  event: string
+  data: string
+}
+
+export interface StreamRequestOptions extends Omit<RequestOptions, 'signal'> {
+  /** AbortSignal bên ngoài để hủy luồng từ UI */
+  signal?: AbortSignal
+  /** Được gọi cho mỗi frame SSE hoàn chỉnh */
+  onEvent?: (event: StreamEvent) => void
+}
+
+export interface TypedStreamRequestOptions<TEvent> extends Omit<
+  StreamRequestOptions,
+  'onEvent'
+> {
+  onEvent?: (event: TEvent) => void
+}
+
+export interface StreamHandle {
+  /** Hủy luồng (abort fetch + đọc body) */
+  abort: () => void
+  /** Resolve khi stream kết thúc, reject nếu lỗi HTTP/mạng hoặc bị abort */
+  done: Promise<void>
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof Error && error.name === 'AbortError')
+  )
 }
 
 function buildUrl(
@@ -273,6 +309,95 @@ async function getBlob(
   }
 }
 
+/**
+ * Gửi POST request và tiêu thụ response dạng text/event-stream (SSE).
+ *
+ * - Dùng cùng cơ chế xác thực Bearer + cookie như các request khác.
+ * - Nếu response không ok (ví dụ 404/501 từ backend cũ) → parse ProblemDetails
+ *   và throw ApiError để caller fallback sang luồng không streaming.
+ * - Trả về StreamHandle gồm `abort()` (để UI dừng luồng) và `done` (Promise
+ *   kết thúc, reject khi lỗi HTTP/mạng hoặc bị abort).
+ */
+function postStream<TEvent = StreamEvent>(
+  endpoint: string,
+  body?: unknown,
+  options: TypedStreamRequestOptions<TEvent> = {},
+): StreamHandle {
+  const { params, skipAuth, headers, signal, onEvent, ...customConfig } = options
+  const controller = new AbortController()
+
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort()
+    } else {
+      signal.addEventListener('abort', () => controller.abort(), { once: true })
+    }
+  }
+
+  const done = (async () => {
+    try {
+      const response = await fetch(buildUrl(endpoint, params), {
+        credentials: 'include',
+        ...customConfig,
+        method: 'POST',
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        headers: buildHeaders(headers, {
+          skipAuth,
+          accept: 'text/event-stream',
+        }),
+        signal: controller.signal,
+      })
+
+      if (response.status === 401 && !options.silent401) {
+        handleUnauthorized()
+      }
+
+      if (!response.ok) {
+        const problem = (await response.json().catch(() => ({}))) as ProblemDetails
+        throw extractProblemError(problem, response.status, response.statusText)
+      }
+
+      if (!response.body) {
+        throw new ApiError('Trình duyệt không hỗ trợ đọc luồng dữ liệu', 500)
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      const parser = new SseParser()
+
+      for (;;) {
+        const { done: finished, value } = await reader.read()
+        if (finished) break
+        for (const frame of parser.push(decoder.decode(value, { stream: true }))) {
+          onEvent?.(frame as StreamEvent as TEvent)
+        }
+      }
+
+      // Xả nốt phần decode và frame chưa kết thúc (không có dòng trống cuối)
+      for (const frame of parser.push(decoder.decode())) {
+        onEvent?.(frame as StreamEvent as TEvent)
+      }
+      for (const frame of parser.flush()) {
+        onEvent?.(frame as StreamEvent as TEvent)
+      }
+    } catch (error) {
+      if (isAbortError(error)) {
+        throw new ApiError('Đã dừng', 499)
+      }
+      if (error instanceof ApiError) {
+        throw error
+      }
+      const err = error as Error
+      throw new ApiError(err.message || 'Lỗi kết nối máy chủ', 500)
+    }
+  })()
+
+  return {
+    abort: () => controller.abort(),
+    done,
+  }
+}
+
 export const apiClient = {
   get: <T>(endpoint: string, options?: RequestOptions) =>
     request<T>(endpoint, { ...options, method: 'GET' }),
@@ -306,4 +431,5 @@ export const apiClient = {
     request<T>(endpoint, { ...options, method: 'DELETE' }),
 
   getBlob,
+  postStream,
 }
