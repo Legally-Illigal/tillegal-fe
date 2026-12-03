@@ -24,7 +24,12 @@ function formatDuration(durationMs: number): string {
  * Panel "thinking" kiểu GPT: hiển thị các bước hệ thống đang làm với chữ mờ,
  * tự thu gọn sau khi hoàn tất, bấm để mở/đóng lại.
  */
-export function ThinkingPanel({ steps, active, durationMs, className }: ThinkingPanelProps) {
+export function ThinkingPanel({
+  steps,
+  active,
+  durationMs,
+  className,
+}: ThinkingPanelProps) {
   const [open, setOpen] = React.useState(active)
   const listRef = React.useRef<HTMLDivElement>(null)
 
@@ -60,10 +65,14 @@ export function ThinkingPanel({ steps, active, durationMs, className }: Thinking
         )}
         <span>
           {active
-            ? current.label
+            ? (current?.label ?? 'Đang xử lý…')
             : `Đã suy nghĩ trong ${formatDuration(durationMs ?? 0)}`}
         </span>
-        {!active && <ChevronDown className={cn('size-3 transition-transform', open && 'rotate-180')} />}
+        {!active && (
+          <ChevronDown
+            className={cn('size-3 transition-transform', open && 'rotate-180')}
+          />
+        )}
       </button>
 
       {open && (

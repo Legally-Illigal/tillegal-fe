@@ -855,12 +855,17 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
                 }
                 const steps = prev.steps
                 // Bỏ qua event trùng nhãn liên tiếp (nhiều node cùng stage)
-                if (steps.length > 0 && steps[steps.length - 1].label === step.label) {
+                if (steps.length > 0 && steps[steps.length - 1]?.label === step.label) {
                   return prev
                 }
                 const nextSteps = [...steps, step]
                 streamingStepsRef.current = nextSteps
-                return { ...prev, status: 'streaming', label: step.label, steps: nextSteps }
+                return {
+                  ...prev,
+                  status: 'streaming',
+                  label: step.label,
+                  steps: nextSteps,
+                }
               })
             },
             onCitations: (citations) => {
@@ -973,7 +978,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         const steps = streamingStepsRef.current
         setStreaming(null)
         setCompletedThinking(
-          steps.length > 0 ? { steps, durationMs: Date.now() - thinkingStartRef.current } : null,
+          steps.length > 0
+            ? { steps, durationMs: Date.now() - thinkingStartRef.current }
+            : null,
         )
         const finalMessages = buildMessageThread(
           rawMessagesRef.current,

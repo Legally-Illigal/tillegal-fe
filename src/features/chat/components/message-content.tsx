@@ -203,7 +203,10 @@ export function MessageContent({
         // Bullet • (dùng trong mục kiểm chứng/giới hạn): nhạt hơn bullet chính.
         if (trimmed.startsWith('•')) {
           return (
-            <div key={lineKey} className="text-muted-foreground flex items-start gap-1.5 pl-2 text-[13px]">
+            <div
+              key={lineKey}
+              className="text-muted-foreground flex items-start gap-1.5 pl-2 text-[13px]"
+            >
               <span className="mt-1.5 size-1 shrink-0 rounded-full bg-current opacity-60" />
               <div className="flex-1">
                 {renderInlineContent(

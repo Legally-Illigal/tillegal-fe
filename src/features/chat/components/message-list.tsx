@@ -189,7 +189,9 @@ export function MessageList({
       ))}
 
       {/* Thinking thu gọn của lượt trả lời vừa hoàn tất (chưa persist) */}
-      {completedThinking && !streaming && <CompletedThinkingPanel thinking={completedThinking} />}
+      {completedThinking && !streaming && (
+        <CompletedThinkingPanel thinking={completedThinking} />
+      )}
 
       {/* Streaming assistant bubble: tiến trình SSE / lỗi / đã dừng */}
       {streaming && (
