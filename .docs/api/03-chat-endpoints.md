@@ -124,6 +124,49 @@ Khi nhận câu hỏi với `role = "user"`, Backend tự động lưu câu hỏ
 
 ---
 
+### B2. Gửi Câu Hỏi & Nhận Phản Hồi AI Theo Thời Gian Thực Qua SSE (`POST /api/conversations/{conversationId}/messages/stream`)
+
+Endpoint streaming chính thức dùng cho giao diện chat theo thời gian thực (tách riêng với endpoint đồng bộ `POST /api/conversations/{id}/messages`). Backend hoạt động theo cơ chế **pass-through relay** từ AI Service về Frontend và chỉ can thiệp ở `citations`, `done`, `error`.
+
+- **Request Headers:**
+  - `Content-Type: application/json`
+  - `Accept: text/event-stream`
+  - `Authorization: Bearer <jwt_token>` (hoặc Cookie `access_token`)
+- **Request Body (`CreateMessageApiRequest`):**
+  ```json
+  {
+    "role": "user",
+    "content": "Quy định về thời gian thử việc theo Bộ luật Lao động 2019?",
+    "parentMessageId": null,
+    "citations": null
+  }
+  ```
+  _(Nếu không truyền `role` hoặc rỗng, Backend tự mặc định `"user"`.)_
+- **Lỗi trước khi mở stream (`400`, `401`, `403`, `404`):** Trả `Content-Type: application/problem+json` (RFC 7807 `ProblemDetails`), không mở SSE stream.
+- **Response khi mở stream (`200 OK`, `Content-Type: text/event-stream`):**
+  - `meta`: Relay nguyên bản từ AI Service (ví dụ `{"request_id":"r1","run_id":"run1"}`); không còn `userMessageId`/`workflowMode` do Backend tự phát.
+  - `status`: Relay nguyên bản từ AI Service (ví dụ `{"stage":"retrieve","label":"Retrieving"}`); Frontend hỗ trợ đọc `label ?? message`.
+  - `delta` / `token`: Relay nguyên bản từng chunk từ AI Service.
+  - `citations`: Relay nguyên bản từ AI Service (ví dụ `{"citations":[...]}`); Backend clone để lưu kèm tin nhắn assistant lúc `done`.
+  - `done`: Giữ toàn bộ field từ AI Service (bao gồm `content` đầy đủ, `workflow_status`, ...) và được Backend enrich thêm `assistantMessageId` và `conversationId`.
+  - `error`: Relay nguyên bản từ AI Service hoặc Backend tự tạo dạng lồng:
+    ```json
+    {
+      "schema_version": "consultation-error-v1",
+      "request_id": null,
+      "error": {
+        "code": "ai_service_unavailable",
+        "message": "...",
+        "retryable": true
+      }
+    }
+    ```
+- **Hành vi lưu DB khi hoàn tất / dừng (`AbortController.abort()`) / gặp `error`:**
+  - Backend chỉ lưu cả `userMessage` lẫn `assistantMessage` trong 1 lần `SaveChangesAsync` khi nhận được `event: done`.
+  - Nếu người dùng bấm Stop/hủy giữa chừng, gặp `event: error`, hoặc stream đóng trước `done`, **cả `userMessage` lẫn `assistantMessage` đều không được lưu vào DB** và Frontend rollback lượt hỏi tạm tương ứng.
+
+---
+
 ### C. Lấy Danh Sách Tin Nhắn Trong Cuộc Hội Thoại (`GET /api/conversations/{id}/messages`)
 
 - **URL Params:** `id` (Guid của cuộc hội thoại)
