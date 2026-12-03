@@ -1,10 +1,40 @@
 import * as React from 'react'
 import { CitationBadge, type CitationItem } from '@/features/citation'
 
+// Các nhãn mục chuẩn trong content từ AI service (có thể bọc ** hoặc # tùy model).
+const SECTION_LABELS =
+  /^(\*\*|#\s*)?(Câu trả lời|Nguồn tham khảo|Kết quả kiểm chứng|Giới hạn|Lưu ý)(\*\*|:)?\s*$/i
+
+/**
+ * Người dùng thường chỉ cần câu trả lời + marker [Rn]: bỏ nhãn "Câu trả lời"
+ * và toàn bộ phần kiểm chứng/giới hạn sau câu trả lời. Luật sư giữ đầy đủ.
+ */
+function stripAnswerOnlySections(content: string): string {
+  const kept: string[] = []
+  let inAnswer = false
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    const label = SECTION_LABELS.exec(trimmed)?.[2]?.toLowerCase()
+    if (label === 'câu trả lời') {
+      inAnswer = true
+      continue
+    }
+    if (label && label !== 'nguồn tham khảo') {
+      inAnswer = false
+      continue
+    }
+    if (label === 'nguồn tham khảo') continue
+    if (inAnswer) kept.push(line)
+  }
+  return kept.join('\n').trim() || content
+}
+
 export interface MessageContentProps {
   content: string
   citations?: CitationItem[] | null
   onSelectCitation?: (citation: CitationItem) => void
+  /** Luật sư được xem đầy đủ kiểm chứng/giới hạn; user thường chỉ cần câu trả lời + [Rn]. */
+  isLawyer?: boolean
 }
 
 /**
@@ -17,17 +47,17 @@ function renderInlineContent(
   keyPrefix = 'inline',
 ): React.ReactNode[] {
   // Regex khớp với:
-  // 1. Trích dẫn dạng [^1] hoặc [1]
+  // 1. Trích dẫn dạng [^1], [1] hoặc [R1] (marker từ AI service)
   // 2. Bold text dạng **text**
   // 3. Inline code `text`
-  const tokenRegex = /(\[\^?\d+\]|\*\*[^*]+\*\*|`[^`]+`)/g
+  const tokenRegex = /(\[\^?R?\d+\]|\*\*[^*]+\*\*|`[^`]+`)/gi
   const parts = text.split(tokenRegex)
 
   return parts.map((part, idx) => {
     const key = `${keyPrefix}-${idx}`
 
-    // Khớp trích dẫn dạng [^1] hoặc [1]
-    const citationMatch = part.match(/^\[\^?(\d+)\]$/)
+    // Khớp trích dẫn dạng [^1], [1] hoặc [R1]
+    const citationMatch = part.match(/^\[\^?R?(\d+)\]$/i)
     if (citationMatch && citationMatch[1]) {
       const citationIndex = parseInt(citationMatch[1], 10)
       const foundCitation = citations?.find((c) => c.index === citationIndex)
@@ -87,9 +117,9 @@ export function MessageContent({
   content,
   citations,
   onSelectCitation,
+  isLawyer = false,
 }: MessageContentProps) {
-  // Tách nội dung theo từng dòng
-  const lines = content.split('\n')
+  const lines = (isLawyer ? content : stripAnswerOnlySections(content)).split('\n')
 
   return (
     <div className="text-foreground/90 space-y-2 font-sans text-xs leading-relaxed break-words sm:text-sm">
@@ -100,6 +130,23 @@ export function MessageContent({
         // Dòng trống
         if (!trimmed) {
           return <div key={lineKey} className="h-2" />
+        }
+
+        // Nhãn mục chuẩn từ AI service: render thành heading nhỏ gọn.
+        if (SECTION_LABELS.test(trimmed)) {
+          // Mục "Nguồn tham khảo" trùng lặp với thẻ trích dẫn bên dưới -> ẩn đi.
+          if (trimmed.replace(/\*|#|:/g, '').trim() === 'Nguồn tham khảo') {
+            return null
+          }
+          return (
+            <div
+              key={lineKey}
+              className="text-muted-foreground mt-3 mb-0.5 flex items-center gap-2 text-[11px] font-semibold tracking-wide uppercase first:mt-0"
+            >
+              {trimmed.replace(/\*|#|:/g, '').trim()}
+              <span className="bg-border h-px flex-1" />
+            </div>
+          )
         }
 
         // Header cấp 3 (### )
@@ -150,6 +197,26 @@ export function MessageContent({
                 lineKey,
               )}
             </h2>
+          )
+        }
+
+        // Bullet • (dùng trong mục kiểm chứng/giới hạn): nhạt hơn bullet chính.
+        if (trimmed.startsWith('•')) {
+          return (
+            <div
+              key={lineKey}
+              className="text-muted-foreground flex items-start gap-1.5 pl-2 text-[13px]"
+            >
+              <span className="mt-1.5 size-1 shrink-0 rounded-full bg-current opacity-60" />
+              <div className="flex-1">
+                {renderInlineContent(
+                  trimmed.slice(1).trim(),
+                  citations,
+                  onSelectCitation,
+                  lineKey,
+                )}
+              </div>
+            </div>
           )
         }
 

@@ -1,14 +1,31 @@
-import { Bot, HelpCircle, Loader2, Scale, Sparkles } from 'lucide-react'
+import {
+  AlertCircle,
+  Bot,
+  HelpCircle,
+  Loader2,
+  RotateCcw,
+  Scale,
+  Sparkles,
+} from 'lucide-react'
 import * as React from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import type { CitationItem } from '@/features/citation'
 import type { ConversationMessage } from '../types/chat.types'
+import type { CompletedThinking, StreamingState } from '../hooks/use-chat'
+import { CompletedThinkingPanel, ThinkingPanel } from './thinking-panel'
 import { MessageItem } from './message-item'
 
 export interface MessageListProps {
   messages: ConversationMessage[]
   isLoading: boolean
+  /** Trạng thái luồng SSE hiện tại (hiển thị bubble tiến trình/lỗi) */
+  streaming?: StreamingState | null
+  /** Bảng thinking của lượt trả lời vừa hoàn tất */
+  completedThinking?: CompletedThinking | null
+  /** Gửi lại câu hỏi sau khi luồng lỗi */
+  onRetryStream?: () => void
   onSelectCitation?: (citation: CitationItem) => void
   onSelectScenario?: (query: string) => void
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>
@@ -64,6 +81,9 @@ const LAWYER_SUGGESTIONS = [
 export function MessageList({
   messages,
   isLoading,
+  streaming,
+  completedThinking,
+  onRetryStream,
   onSelectCitation,
   onSelectScenario,
   onEditMessage,
@@ -83,7 +103,7 @@ export function MessageList({
 
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' })
-  }, [safeMessages, isLoading])
+  }, [safeMessages, isLoading, streaming])
 
   const suggestions = isLawyer ? LAWYER_SUGGESTIONS : DEFAULT_SUGGESTIONS
 
@@ -168,8 +188,83 @@ export function MessageList({
         />
       ))}
 
+      {/* Thinking thu gọn của lượt trả lời vừa hoàn tất (chưa persist) */}
+      {completedThinking && !streaming && (
+        <CompletedThinkingPanel thinking={completedThinking} />
+      )}
+
+      {/* Streaming assistant bubble: tiến trình SSE / lỗi / đã dừng */}
+      {streaming && (
+        <div className="flex w-full gap-3 py-4">
+          <div className="ring-border bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-full shadow-xs ring-1">
+            {isLawyer ? (
+              <Sparkles className="text-primary size-4 animate-pulse" />
+            ) : (
+              <Bot className="text-primary size-4 animate-pulse" />
+            )}
+          </div>
+
+          <div className="flex max-w-[88%] flex-col gap-1.5 sm:max-w-[80%]">
+            <div className="text-muted-foreground flex items-center gap-2 px-1 text-[11px]">
+              <span className="text-primary font-semibold">
+                {isLawyer ? 'Hệ thống Multi-Agent Luật sư' : 'Trợ lý Tillegal AI'}
+              </span>
+              <span>
+                •{' '}
+                {streaming.status === 'connecting'
+                  ? 'Đang kết nối...'
+                  : streaming.status === 'streaming'
+                    ? 'Đang xử lý...'
+                    : streaming.status === 'error'
+                      ? 'Đã xảy ra lỗi'
+                      : 'Đã dừng'}
+              </span>
+            </div>
+
+            <div className="border-border/80 bg-card rounded-2xl rounded-tl-xs border p-4 shadow-xs">
+              {streaming.status === 'error' ? (
+                <div className="space-y-2">
+                  <div className="text-destructive flex items-start gap-2 text-xs font-medium">
+                    <AlertCircle className="size-4 shrink-0" />
+                    <span>{streaming.error || 'Không thể nhận phản hồi từ máy chủ'}</span>
+                  </div>
+                  {onRetryStream && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={onRetryStream}
+                      className="h-7 gap-1.5 px-2.5 text-xs"
+                    >
+                      <RotateCcw className="size-3" />
+                      Thử lại
+                    </Button>
+                  )}
+                </div>
+              ) : streaming.status === 'stopped' ? (
+                <div className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
+                  <span className="inline-block size-2 rounded-full bg-zinc-400" />
+                  <span>Đã dừng. Không có phản hồi nào được lưu.</span>
+                </div>
+              ) : streaming.steps.length === 0 ? (
+                <div className="text-foreground flex items-center gap-2 text-xs font-medium">
+                  <Loader2 className="text-primary size-4 animate-spin" />
+                  <span>
+                    {isLawyer
+                      ? 'Đang điều phối các Agent chuyên trách phân tích vụ việc...'
+                      : 'Đang xử lý câu hỏi...'}
+                  </span>
+                </div>
+              ) : (
+                <ThinkingPanel steps={streaming.steps} active />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Typing / Loading indicator */}
-      {isLoading && (
+      {isLoading && !streaming && (
         <div className="flex w-full gap-3 py-4">
           <div className="ring-border bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-full shadow-xs ring-1">
             {isLawyer ? (
