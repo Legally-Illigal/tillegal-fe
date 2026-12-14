@@ -1466,7 +1466,10 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
       if (!convId) {
         try {
           const firstFileName = validFiles[0]?.name || 'Mới'
-          const firstTitle = `Tài liệu: ${firstFileName}`.replace(/\s+/g, ' ').slice(0, 200).trim()
+          const firstTitle = `Tài liệu: ${firstFileName}`
+            .replace(/\s+/g, ' ')
+            .slice(0, 200)
+            .trim()
             .replace(/\s+/g, ' ')
             .slice(0, 200)
             .trim()
