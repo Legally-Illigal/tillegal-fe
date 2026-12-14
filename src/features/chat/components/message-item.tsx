@@ -17,11 +17,14 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { CitationCard, type CitationItem } from '@/features/citation'
 import { cn } from '@/lib/utils'
+import type { CompletedThinking } from '../hooks/use-chat'
 import type { ConversationMessage } from '../types/chat.types'
 import { MessageContent } from './message-content'
+import { CompletedThinkingPanel } from './thinking-panel'
 
 export interface MessageItemProps {
   message: ConversationMessage
+  thinking?: CompletedThinking | null
   onSelectCitation?: (citation: CitationItem) => void
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>
   onEditInPlace?: (messageId: string, newContent: string) => Promise<void>
@@ -32,6 +35,7 @@ export interface MessageItemProps {
 
 export function MessageItem({
   message,
+  thinking,
   onSelectCitation,
   onEditMessage,
   onEditInPlace,
@@ -124,6 +128,8 @@ export function MessageItem({
 
   return (
     <div
+      data-message-id={message.id}
+      data-message-role={message.role}
       className={cn(
         'group flex w-full gap-3 py-4 transition-colors',
         isUser ? 'flex-row-reverse justify-start' : 'justify-start',
@@ -298,6 +304,12 @@ export function MessageItem({
             )
           ) : (
             <div className="space-y-4">
+              {thinking && thinking.steps.length > 0 && (
+                <CompletedThinkingPanel
+                  thinking={thinking}
+                  className="border-border/50 mb-0 border-b pb-3"
+                />
+              )}
               {isMultiAgent && (
                 <div className="border-primary/20 bg-primary/5 text-primary mb-2 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium">
                   <Sparkles className="size-3.5 shrink-0" />

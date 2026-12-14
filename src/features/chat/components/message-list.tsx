@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import type { CitationItem } from '@/features/citation'
 import type { ConversationMessage } from '../types/chat.types'
 import type { CompletedThinking, StreamingState } from '../hooks/use-chat'
-import { CompletedThinkingPanel, ThinkingPanel } from './thinking-panel'
+import { ThinkingPanel } from './thinking-panel'
 import { MessageItem } from './message-item'
 
 export interface MessageListProps {
@@ -24,8 +24,10 @@ export interface MessageListProps {
   streaming?: StreamingState | null
   /** Bảng thinking của lượt trả lời vừa hoàn tất */
   completedThinking?: CompletedThinking | null
-  /** Gửi lại câu hỏi sau khi luồng lỗi */
-  onRetryStream?: () => void
+  /** Bản đồ thinking theo từng assistant message ID */
+  thinkingByMessageId?: Record<string, CompletedThinking>
+  /** Gửi lại câu hỏi sau khi luồng lỗi hoặc khi nhánh hiện tại chưa có phản hồi */
+  onRetryStream?: (targetMessage?: ConversationMessage) => void
   onSelectCitation?: (citation: CitationItem) => void
   onSelectScenario?: (query: string) => void
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>
@@ -83,6 +85,7 @@ export function MessageList({
   isLoading,
   streaming,
   completedThinking,
+  thinkingByMessageId,
   onRetryStream,
   onSelectCitation,
   onSelectScenario,
@@ -104,6 +107,23 @@ export function MessageList({
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' })
   }, [safeMessages, isLoading, streaming])
+
+  const lastAssistantId = React.useMemo(() => {
+    for (let i = safeMessages.length - 1; i >= 0; i -= 1) {
+      if (safeMessages[i]?.role === 'assistant') {
+        return safeMessages[i]?.id ?? null
+      }
+    }
+    return null
+  }, [safeMessages])
+
+  const completedThinkingTargetExists = React.useMemo(() => {
+    if (!completedThinking?.messageId) return false
+    const targetId = completedThinking.messageId.toLowerCase()
+    return safeMessages.some(
+      (m) => m.role === 'assistant' && m.id.toLowerCase() === targetId,
+    )
+  }, [completedThinking, safeMessages])
 
   const suggestions = isLawyer ? LAWYER_SUGGESTIONS : DEFAULT_SUGGESTIONS
 
@@ -174,24 +194,33 @@ export function MessageList({
   }
 
   return (
-    <div className="flex-1 space-y-2 p-4 sm:p-6">
-      {safeMessages.map((message) => (
-        <MessageItem
-          key={message.id}
-          message={message}
-          onSelectCitation={onSelectCitation}
-          onEditMessage={onEditMessage}
-          onEditInPlace={onEditInPlace}
-          onSwitchBranch={onSwitchBranch}
-          userInitial={userInitial}
-          isLawyer={isLawyer}
-        />
-      ))}
+    <div className="flex-1 space-y-2 p-4 sm:p-6 md:pr-12">
+      {safeMessages.map((message) => {
+        const messageThinking =
+          message.role === 'assistant'
+            ? (thinkingByMessageId?.[message.id] ??
+              thinkingByMessageId?.[message.id.toLowerCase()] ??
+              (completedThinking &&
+              (completedThinking.messageId?.toLowerCase() === message.id.toLowerCase() ||
+                (!completedThinkingTargetExists && message.id === lastAssistantId))
+                ? completedThinking
+                : null))
+            : null
 
-      {/* Thinking thu gọn của lượt trả lời vừa hoàn tất (chưa persist) */}
-      {completedThinking && !streaming && (
-        <CompletedThinkingPanel thinking={completedThinking} />
-      )}
+        return (
+          <MessageItem
+            key={message.id}
+            message={message}
+            thinking={messageThinking}
+            onSelectCitation={onSelectCitation}
+            onEditMessage={onEditMessage}
+            onEditInPlace={onEditInPlace}
+            onSwitchBranch={onSwitchBranch}
+            userInitial={userInitial}
+            isLawyer={isLawyer}
+          />
+        )
+      })}
 
       {/* Streaming assistant bubble: tiến trình SSE / lỗi / đã dừng */}
       {streaming && (
@@ -233,7 +262,7 @@ export function MessageList({
                       type="button"
                       variant="outline"
                       size="xs"
-                      onClick={onRetryStream}
+                      onClick={() => onRetryStream()}
                       className="h-7 gap-1.5 px-2.5 text-xs"
                     >
                       <RotateCcw className="size-3" />
@@ -262,6 +291,50 @@ export function MessageList({
           </div>
         </div>
       )}
+
+      {/* Bubble báo lỗi & thử lại khi nhánh đang xem kết thúc bằng tin nhắn user chưa có phản hồi */}
+      {!streaming &&
+        !isLoading &&
+        safeMessages.length > 0 &&
+        safeMessages[safeMessages.length - 1]?.role === 'user' && (
+          <div className="flex w-full gap-3 py-4">
+            <div className="ring-border bg-card text-foreground flex size-8 shrink-0 items-center justify-center rounded-full shadow-xs ring-1">
+              {isLawyer ? (
+                <Sparkles className="text-primary size-4" />
+              ) : (
+                <Bot className="text-primary size-4" />
+              )}
+            </div>
+
+            <div className="flex max-w-[88%] flex-col gap-1.5 sm:max-w-[80%]">
+              <div className="text-muted-foreground flex items-center gap-2 px-1 text-[11px]">
+                <span className="text-primary font-semibold">
+                  {isLawyer ? 'Hệ thống Multi-Agent Luật sư' : 'Trợ lý Tillegal AI'}
+                </span>
+                <span>• Đã xảy ra lỗi</span>
+              </div>
+
+              <div className="border-border/80 bg-card space-y-2 rounded-2xl rounded-tl-xs border p-4 shadow-xs">
+                <div className="text-destructive flex items-start gap-2 text-xs font-medium">
+                  <AlertCircle className="size-4 shrink-0" />
+                  <span>Không thể nhận phản hồi từ máy chủ cho câu hỏi này.</span>
+                </div>
+                {onRetryStream && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onRetryStream(safeMessages[safeMessages.length - 1])}
+                    className="h-7 gap-1.5 px-2.5 text-xs"
+                  >
+                    <RotateCcw className="size-3" />
+                    Thử lại
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
       {/* Typing / Loading indicator */}
       {isLoading && !streaming && (

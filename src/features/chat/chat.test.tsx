@@ -11,11 +11,13 @@ import {
   normalizeMessage,
 } from './api/chat-api'
 import { AttachmentDrawer } from './components/attachment-drawer'
+import { ChatCheckpoints } from './components/chat-checkpoints'
 import { ChatInput } from './components/chat-input'
 import { ChatSidebar } from './components/chat-sidebar'
 import { MessageContent } from './components/message-content'
 import { MessageItem } from './components/message-item'
 import { MessageList } from './components/message-list'
+import { ThinkingPanel } from './components/thinking-panel'
 import { deduplicateMessages } from './hooks/use-chat'
 import type {
   Conversation,
@@ -386,6 +388,172 @@ describe('Chat Feature', () => {
       expect(threadBranch0[3]?.id).toBe('a2-b1')
     })
 
+    it('includes all sibling attempts (including failed ones without assistant replies) in branch count', () => {
+      const retryAfterFailures: ConversationMessage[] = [
+        {
+          id: 'u1-fail-1',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Quyền sở hữu trí tuệ là gì',
+          createdAt: '2026-12-09T01:27:00Z',
+        },
+        {
+          id: 'u1-ok',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Quyền sở hữu trí tuệ là gì',
+          createdAt: '2026-12-09T01:27:20Z',
+        },
+        {
+          id: 'a1-ok',
+          conversationId: 'c1',
+          parentMessageId: 'u1-ok',
+          role: 'assistant',
+          content:
+            'Quyền sở hữu trí tuệ là quyền của tổ chức, cá nhân đối với tài sản trí tuệ.',
+          createdAt: '2026-12-09T01:27:25Z',
+        },
+      ]
+
+      const thread = buildMessageThread(retryAfterFailures)
+      expect(thread).toHaveLength(2)
+      expect(thread[0]?.id).toBe('u1-ok')
+      expect(thread[0]?.branches).toHaveLength(2)
+      expect(thread[0]?.activeBranchIndex).toBe(1)
+      expect(thread[1]?.id).toBe('a1-ok')
+    })
+
+    it('preserves original branch order when branchOrderMap maps a retried branch to its original createdAt', () => {
+      const msgs: ConversationMessage[] = [
+        {
+          id: 'u-b2',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Nhánh 2',
+          createdAt: '2026-12-09T02:45:00Z',
+        },
+        {
+          id: 'a-b2',
+          conversationId: 'c1',
+          parentMessageId: 'u-b2',
+          role: 'assistant',
+          content: 'Trả lời nhánh 2',
+          createdAt: '2026-12-09T02:45:05Z',
+        },
+        {
+          id: 'u-b1-retried',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Nhánh 1 (đã thử lại)',
+          createdAt: '2026-12-09T03:07:00Z',
+        },
+        {
+          id: 'a-b1-retried',
+          conversationId: 'c1',
+          parentMessageId: 'u-b1-retried',
+          role: 'assistant',
+          content: 'Trả lời nhánh 1',
+          createdAt: '2026-12-09T03:07:05Z',
+        },
+      ]
+
+      const branchOrderMap = { 'u-b1-retried': '2026-12-09T02:39:00Z' }
+      const thread = buildMessageThread(msgs, { 'u-b1-retried': 0 }, branchOrderMap)
+
+      expect(thread).toHaveLength(2)
+      expect(thread[0]?.id).toBe('u-b1-retried')
+      expect(thread[0]?.activeBranchIndex).toBe(0)
+      expect(thread[0]?.branches?.map((b) => b.id)).toEqual(['u-b1-retried', 'u-b2'])
+      expect(thread[1]?.id).toBe('a-b1-retried')
+    })
+
+    it('includes all sibling attempts (including failed ones without assistant replies) in branch count', () => {
+      const retryAfterFailures: ConversationMessage[] = [
+        {
+          id: 'u1-fail-1',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Quyền sở hữu trí tuệ là gì',
+          createdAt: '2026-12-09T01:27:00Z',
+        },
+        {
+          id: 'u1-ok',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Quyền sở hữu trí tuệ là gì',
+          createdAt: '2026-12-09T01:27:20Z',
+        },
+        {
+          id: 'a1-ok',
+          conversationId: 'c1',
+          parentMessageId: 'u1-ok',
+          role: 'assistant',
+          content:
+            'Quyền sở hữu trí tuệ là quyền của tổ chức, cá nhân đối với tài sản trí tuệ.',
+          createdAt: '2026-12-09T01:27:25Z',
+        },
+      ]
+
+      const thread = buildMessageThread(retryAfterFailures)
+      expect(thread).toHaveLength(2)
+      expect(thread[0]?.id).toBe('u1-ok')
+      expect(thread[0]?.branches).toHaveLength(2)
+      expect(thread[0]?.activeBranchIndex).toBe(1)
+      expect(thread[1]?.id).toBe('a1-ok')
+    })
+
+    it('preserves original branch order when branchOrderMap maps a retried branch to its original createdAt', () => {
+      const msgs: ConversationMessage[] = [
+        {
+          id: 'u-b2',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Nhánh 2',
+          createdAt: '2026-12-09T02:45:00Z',
+        },
+        {
+          id: 'a-b2',
+          conversationId: 'c1',
+          parentMessageId: 'u-b2',
+          role: 'assistant',
+          content: 'Trả lời nhánh 2',
+          createdAt: '2026-12-09T02:45:05Z',
+        },
+        {
+          id: 'u-b1-retried',
+          conversationId: 'c1',
+          parentMessageId: null,
+          role: 'user',
+          content: 'Nhánh 1 (đã thử lại)',
+          createdAt: '2026-12-09T03:07:00Z',
+        },
+        {
+          id: 'a-b1-retried',
+          conversationId: 'c1',
+          parentMessageId: 'u-b1-retried',
+          role: 'assistant',
+          content: 'Trả lời nhánh 1',
+          createdAt: '2026-12-09T03:07:05Z',
+        },
+      ]
+
+      const branchOrderMap = { 'u-b1-retried': '2026-12-09T02:39:00Z' }
+      const thread = buildMessageThread(msgs, { 'u-b1-retried': 0 }, branchOrderMap)
+
+      expect(thread).toHaveLength(2)
+      expect(thread[0]?.id).toBe('u-b1-retried')
+      expect(thread[0]?.activeBranchIndex).toBe(0)
+      expect(thread[0]?.branches?.map((b) => b.id)).toEqual(['u-b1-retried', 'u-b2'])
+      expect(thread[1]?.id).toBe('a-b1-retried')
+    })
+
     it('handles CursorPagedMessagesApiResponse object from backend correctly', async () => {
       const mockPagedResponse = {
         data: [
@@ -510,6 +678,29 @@ describe('Chat Feature', () => {
       expect(deduplicated).toHaveLength(2)
       expect(deduplicated[0]?.role).toBe('user')
       expect(deduplicated[1]?.role).toBe('assistant')
+    })
+
+    it('keeps only one temp user message when retrying the same question', () => {
+      const msgs: ConversationMessage[] = [
+        {
+          id: 'temp-1',
+          conversationId: 'c1',
+          role: 'user',
+          content: 'Quyền sở hữu trí tuệ là gì',
+          createdAt: '2026-12-09T01:27:00Z',
+        },
+        {
+          id: 'temp-2',
+          conversationId: 'c1',
+          role: 'user',
+          content: 'Quyền sở hữu trí tuệ là gì',
+          createdAt: '2026-12-09T01:27:05Z',
+        },
+      ]
+
+      const deduplicated = deduplicateMessages(msgs)
+      expect(deduplicated).toHaveLength(1)
+      expect(deduplicated[0]?.content).toBe('Quyền sở hữu trí tuệ là gì')
     })
   })
 
@@ -1208,6 +1399,229 @@ describe('Chat Feature', () => {
           'Mô tả vụ việc, yêu cầu tư vấn chuyên sâu hoặc chiến lược tranh tụng...',
         ),
       ).toBeInTheDocument()
+    })
+  })
+
+  describe('ThinkingPanel', () => {
+    const sampleSteps = [
+      { stage: 'retrieve', label: 'Đang tra cứu văn bản pháp luật...', at: 1000 },
+      { stage: 'analyze', label: 'Đang phân tích điều khoản áp dụng...', at: 2000 },
+      { stage: 'verify', label: 'Đang kiểm chứng trích dẫn...', at: 3000 },
+    ]
+
+    it('renders collapsed by default while active and expands without inner scrollbar on click', () => {
+      const { container } = render(<ThinkingPanel steps={sampleSteps} active={true} />)
+
+      const toggle = screen.getByRole('button')
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveTextContent('Đang kiểm chứng trích dẫn...')
+
+      // Earlier steps are hidden while collapsed
+      expect(
+        screen.queryByText('Đang tra cứu văn bản pháp luật...'),
+      ).not.toBeInTheDocument()
+
+      // Click to expand (sổ xuống)
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByText('Đang tra cứu văn bản pháp luật...')).toBeInTheDocument()
+      expect(screen.getByText('Đang phân tích điều khoản áp dụng...')).toBeInTheDocument()
+
+      // Ensure no inner scrollbar classes exist inside the thinking list
+      const expandedList = screen.getByText('Đang tra cứu văn bản pháp luật...')
+        .parentElement?.parentElement
+      expect(expandedList).not.toHaveClass('overflow-y-auto')
+      expect(expandedList).not.toHaveClass('max-h-48')
+      expect(container.querySelector('.overflow-y-auto')).toBeNull()
+    })
+
+    it('collapses automatically when thinking completes and can be re-opened', () => {
+      const { rerender } = render(<ThinkingPanel steps={sampleSteps} active={true} />)
+
+      // Expand while active
+      fireEvent.click(screen.getByRole('button'))
+      expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true')
+
+      // Transition to completed
+      rerender(<ThinkingPanel steps={sampleSteps} active={false} durationMs={4200} />)
+
+      const toggle = screen.getByRole('button')
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(toggle).toHaveTextContent('Đã suy nghĩ trong 4 giây')
+      expect(
+        screen.queryByText('Đang tra cứu văn bản pháp luật...'),
+      ).not.toBeInTheDocument()
+
+      // Re-open after completion
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByText('Đang tra cứu văn bản pháp luật...')).toBeInTheDocument()
+    })
+
+    it('returns null when steps array is empty', () => {
+      const { container } = render(<ThinkingPanel steps={[]} active={true} />)
+      expect(container.firstChild).toBeNull()
+    })
+
+    it('renders completed thinking at the top inside the assistant message bubble in MessageList', () => {
+      const messages: ConversationMessage[] = [
+        {
+          id: 'u-1',
+          conversationId: 'c1',
+          role: 'user',
+          content: 'Giải thích giả thuyết Riemann',
+          createdAt: '2026-12-08T10:00:00Z',
+        },
+        {
+          id: 'a-1',
+          conversationId: 'c1',
+          role: 'assistant',
+          content: 'Dưới đây là giải thích chi tiết.',
+          createdAt: '2026-12-08T10:00:05Z',
+        },
+      ]
+
+      const { container } = render(
+        <MessageList
+          messages={messages}
+          isLoading={false}
+          completedThinking={{
+            messageId: 'a-1',
+            steps: sampleSteps,
+            durationMs: 2000,
+          }}
+        />,
+      )
+
+      const assistantRow = container.querySelector('[data-message-id="a-1"]')
+      expect(assistantRow).not.toBeNull()
+      const toggle = screen.getByRole('button', { name: /Đã suy nghĩ trong 2 giây/i })
+      expect(assistantRow).toContainElement(toggle)
+
+      // Thinking appears before the answer text inside the same assistant bubble
+      const answerEl = screen.getByText('Dưới đây là giải thích chi tiết.')
+      expect(
+        toggle.compareDocumentPosition(answerEl) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+
+      // Can expand and collapse inside the bubble
+      fireEvent.click(toggle)
+      expect(screen.getByText('Đang tra cứu văn bản pháp luật...')).toBeInTheDocument()
+      fireEvent.click(toggle)
+      expect(
+        screen.queryByText('Đang tra cứu văn bản pháp luật...'),
+      ).not.toBeInTheDocument()
+    })
+
+    it('renders error bubble with retry button when active branch ends with an unanswered user message', () => {
+      const onRetryStream = vi.fn()
+      const failedBranchMessages: ConversationMessage[] = [
+        {
+          id: 'u-failed-1',
+          conversationId: 'c1',
+          role: 'user',
+          content: 'Quyền sở hữu trí tuệ là gì',
+          createdAt: '2026-12-09T02:39:00Z',
+        },
+      ]
+
+      render(
+        <MessageList
+          messages={failedBranchMessages}
+          isLoading={false}
+          onRetryStream={onRetryStream}
+        />,
+      )
+
+      expect(
+        screen.getByText('Không thể nhận phản hồi từ máy chủ cho câu hỏi này.'),
+      ).toBeInTheDocument()
+      const retryBtn = screen.getByRole('button', { name: /Thử lại/i })
+      fireEvent.click(retryBtn)
+      expect(onRetryStream).toHaveBeenCalledWith(failedBranchMessages[0])
+    })
+  })
+
+  describe('ChatCheckpoints', () => {
+    it('renders nothing when there are no user messages', () => {
+      const scrollRef = { current: document.createElement('div') }
+      const { container } = render(
+        <ChatCheckpoints messages={[]} scrollContainerRef={scrollRef} />,
+      )
+      expect(container.firstChild).toBeNull()
+    })
+
+    it('opens checkpoint popup on hover, shows branch badge, and scrolls to clicked user message', () => {
+      const scrollContainer = document.createElement('div')
+      const msg1El = document.createElement('div')
+      msg1El.setAttribute('data-message-id', 'u-1')
+      msg1El.setAttribute('data-message-role', 'user')
+      const scrollIntoViewMock = vi.fn()
+      msg1El.scrollIntoView = scrollIntoViewMock
+
+      const msg2El = document.createElement('div')
+      msg2El.setAttribute('data-message-id', 'u-2')
+      msg2El.setAttribute('data-message-role', 'user')
+      msg2El.scrollIntoView = vi.fn()
+
+      scrollContainer.appendChild(msg1El)
+      scrollContainer.appendChild(msg2El)
+
+      const messages: ConversationMessage[] = [
+        {
+          id: 'u-1',
+          conversationId: 'c1',
+          role: 'user',
+          content: 'Giải thích đề bài giả thuyết Riemann',
+          createdAt: '2026-12-08T10:00:00Z',
+          activeBranchIndex: 1,
+          branches: [
+            { id: 'u-1a', content: 'Câu hỏi gốc' },
+            { id: 'u-1', content: 'Giải thích đề bài giả thuyết Riemann' },
+          ],
+        },
+        {
+          id: 'a-1',
+          conversationId: 'c1',
+          role: 'assistant',
+          content: 'Trả lời 1',
+          createdAt: '2026-12-08T10:00:05Z',
+        },
+        {
+          id: 'u-2',
+          conversationId: 'c1',
+          role: 'user',
+          content: 'Tại sao các số nguyên chẵn lại quan trọng?',
+          createdAt: '2026-12-08T10:01:00Z',
+        },
+      ]
+
+      render(
+        <ChatCheckpoints
+          messages={messages}
+          scrollContainerRef={{ current: scrollContainer }}
+        />,
+      )
+
+      const nav = screen.getByRole('navigation', { name: 'Điều hướng câu hỏi' })
+      fireEvent.mouseEnter(nav)
+
+      expect(screen.getByText('2/2')).toBeInTheDocument()
+      const firstCheckpoint = screen.getByRole('listitem', {
+        name: /Giải thích đề bài giả thuyết Riemann/i,
+      })
+      expect(firstCheckpoint).toBeInTheDocument()
+      expect(
+        screen.getByRole('listitem', {
+          name: /Tại sao các số nguyên chẵn lại quan trọng/i,
+        }),
+      ).toBeInTheDocument()
+
+      fireEvent.click(firstCheckpoint)
+      expect(scrollIntoViewMock).toHaveBeenCalledWith({
+        behavior: 'smooth',
+        block: 'start',
+      })
     })
   })
 })
