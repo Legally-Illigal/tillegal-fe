@@ -242,7 +242,10 @@ export function ChatSidebar({
                               isActive ? 'text-primary' : 'text-muted-foreground',
                             )}
                           />
-                          <span className="truncate">
+                          <span
+                            className="truncate"
+                            title={c.title || 'Cuộc trò chuyện mới'}
+                          >
                             {c.title || 'Cuộc trò chuyện mới'}
                           </span>
                         </div>

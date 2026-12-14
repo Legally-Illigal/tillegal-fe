@@ -29,6 +29,7 @@ import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
 import { useAuth } from '@/features/auth'
 import {
   AttachmentDrawer,
+  ChatCheckpoints,
   ChatInput,
   ChatSidebar,
   LegalDisclaimer,
@@ -46,6 +47,7 @@ export function ChatPage() {
   const [isEditingHeaderTitle, setIsEditingHeaderTitle] = React.useState(false)
   const [headerTitle, setHeaderTitle] = React.useState('')
   const [isConfirmingDeleteHeader, setIsConfirmingDeleteHeader] = React.useState(false)
+  const messagesScrollRef = React.useRef<HTMLDivElement>(null)
 
   const {
     conversations,
@@ -67,6 +69,7 @@ export function ChatPage() {
     sendMessage,
     streaming,
     completedThinking,
+    thinkingByMessageId,
     stopStreaming,
     retryLastMessage,
     createNewChat,
@@ -111,7 +114,7 @@ export function ChatPage() {
     : 'ND'
 
   return (
-    <div className="bg-background flex h-[calc(100vh-4rem)] w-full overflow-hidden">
+    <div className="bg-background flex min-h-0 w-full flex-1 overflow-hidden">
       {/* Desktop Sidebar (Collapsible) */}
       <aside
         className={`hidden transition-all duration-200 ease-in-out md:flex ${
@@ -240,7 +243,10 @@ export function ChatPage() {
             ) : (
               <div className="flex items-center gap-2 truncate">
                 <Scale className="text-primary size-4 shrink-0" />
-                <h2 className="text-foreground truncate text-xs font-semibold sm:text-sm">
+                <h2
+                  className="text-foreground truncate text-xs font-semibold sm:text-sm"
+                  title={activeConversation?.title || 'Tư vấn pháp lý mới'}
+                >
                   {activeConversation?.title || 'Tư vấn pháp lý mới'}
                 </h2>
                 {isLawyer ? (
@@ -327,22 +333,26 @@ export function ChatPage() {
           </div>
         </div>
 
-        {/* Scrollable Messages Area */}
-        <div className="flex-1 overflow-y-auto">
-          <MessageList
-            messages={messages}
-            isLoading={isLoading}
-            streaming={streaming}
-            completedThinking={completedThinking}
-            onRetryStream={retryLastMessage}
-            onSelectCitation={selectCitation}
-            onSelectScenario={sendMessage}
-            onEditMessage={editMessage}
-            onEditInPlace={editMessageInPlace}
-            onSwitchBranch={switchMessageBranch}
-            userInitial={userInitial}
-            isLawyer={isLawyer}
-          />
+        {/* Scrollable Messages Area + Floating Checkpoints */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div ref={messagesScrollRef} className="min-h-0 flex-1 overflow-y-auto">
+            <MessageList
+              messages={messages}
+              isLoading={isLoading}
+              streaming={streaming}
+              completedThinking={completedThinking}
+              thinkingByMessageId={thinkingByMessageId}
+              onRetryStream={retryLastMessage}
+              onSelectCitation={selectCitation}
+              onSelectScenario={sendMessage}
+              onEditMessage={editMessage}
+              onEditInPlace={editMessageInPlace}
+              onSwitchBranch={switchMessageBranch}
+              userInitial={userInitial}
+              isLawyer={isLawyer}
+            />
+          </div>
+          <ChatCheckpoints messages={messages} scrollContainerRef={messagesScrollRef} />
         </div>
 
         {/* Docked Chat Input Bar */}

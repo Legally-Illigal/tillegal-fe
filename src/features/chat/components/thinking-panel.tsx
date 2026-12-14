@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronDown, Loader2 } from 'lucide-react'
+import { Atom, ChevronDown, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { CompletedThinking, ThinkingStep } from '../hooks/use-chat'
 
@@ -21,8 +21,8 @@ function formatDuration(durationMs: number): string {
 }
 
 /**
- * Panel "thinking" kiểu GPT: hiển thị các bước hệ thống đang làm với chữ mờ,
- * tự thu gọn sau khi hoàn tất, bấm để mở/đóng lại.
+ * Panel "thinking" kiểu Claude: mặc định thu gọn, bấm để sổ xuống xem toàn bộ
+ * các bước suy nghĩ của Agent mà không tạo thanh cuộn bên trong box tin nhắn.
  */
 export function ThinkingPanel({
   steps,
@@ -30,26 +30,20 @@ export function ThinkingPanel({
   durationMs,
   className,
 }: ThinkingPanelProps) {
-  const [open, setOpen] = React.useState(active)
-  const listRef = React.useRef<HTMLDivElement>(null)
+  const [open, setOpen] = React.useState(false)
 
-  // Mở lại khi stream bắt đầu, thu gọn khi kết thúc
+  // Tự thu gọn khi Agent suy nghĩ xong
   React.useEffect(() => {
-    setOpen(active)
-  }, [active])
-
-  // Cuộn tới step mới nhất khi đang mở
-  React.useEffect(() => {
-    if (open && active && listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight
+    if (!active) {
+      setOpen(false)
     }
-  }, [steps.length, open, active])
+  }, [active])
 
   if (steps.length === 0) return null
   const current = steps[steps.length - 1]
 
   return (
-    <div className={cn('mb-2', className)}>
+    <div className={cn('mb-1', className)}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
@@ -57,29 +51,25 @@ export function ThinkingPanel({
         aria-expanded={open}
       >
         {active ? (
-          <Loader2 className="size-3.5 animate-spin" />
+          <Loader2 className="text-primary size-3.5 shrink-0 animate-spin" />
         ) : (
-          <ChevronDown
-            className={cn('size-3.5 transition-transform', open && 'rotate-180')}
-          />
+          <Atom className="text-primary/80 size-3.5 shrink-0" />
         )}
-        <span>
+        <span className="font-medium not-italic">
           {active
-            ? (current?.label ?? 'Đang xử lý…')
+            ? (current?.label ?? 'Đang suy nghĩ…')
             : `Đã suy nghĩ trong ${formatDuration(durationMs ?? 0)}`}
         </span>
-        {!active && (
-          <ChevronDown
-            className={cn('size-3 transition-transform', open && 'rotate-180')}
-          />
-        )}
+        <ChevronDown
+          className={cn(
+            'size-3.5 shrink-0 transition-transform duration-200',
+            open && 'rotate-180',
+          )}
+        />
       </button>
 
       {open && (
-        <div
-          ref={listRef}
-          className="text-muted-foreground/75 mt-1.5 max-h-48 space-y-1.5 overflow-y-auto pl-4 text-xs italic"
-        >
+        <div className="border-border/70 text-muted-foreground/85 mt-2.5 ml-1.5 space-y-1.5 border-l-2 pl-3 text-xs leading-relaxed">
           {steps.map((step, index) => {
             const isCurrent = active && index === steps.length - 1
             return (

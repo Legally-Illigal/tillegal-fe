@@ -12,6 +12,7 @@ import type { ConversationMessage, MessageBranch } from '../types/chat.types'
 export function buildMessageThread(
   allMessages: ConversationMessage[],
   activeBranchMap: Record<string, number> = {},
+  branchOrderMap: Record<string, string> = {},
 ): ConversationMessage[] {
   if (!Array.isArray(allMessages) || allMessages.length === 0) {
     return []
@@ -47,10 +48,10 @@ export function buildMessageThread(
       break
     }
 
-    // Sắp xếp các tin nhắn anh em theo thời gian tạo tăng dần
-    siblings.sort(
-      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-    )
+    // Sắp xếp các tin nhắn anh em theo thời gian tạo gốc tăng dần (giữ nguyên thứ tự nhánh khi thử lại)
+    const getSortTime = (m: ConversationMessage) =>
+      new Date(branchOrderMap[m.id] ?? m.createdAt).getTime()
+    siblings.sort((a, b) => getSortTime(a) - getSortTime(b))
 
     if (siblings.length === 1) {
       const single = siblings[0]!

@@ -1,4 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom'
+import { cn } from '@/lib/utils'
 import { Header } from './header'
 import { Footer } from './footer'
 
@@ -7,7 +8,12 @@ export function MainLayout() {
   const isChat = location.pathname.startsWith('/chat')
 
   return (
-    <div className="bg-background text-foreground selection:bg-primary/20 selection:text-primary flex min-h-screen flex-col antialiased">
+    <div
+      className={cn(
+        'bg-background text-foreground selection:bg-primary/20 selection:text-primary flex flex-col antialiased',
+        isChat ? 'h-dvh overflow-hidden' : 'min-h-screen',
+      )}
+    >
       <Header />
       <main className="flex min-h-0 flex-1 flex-col">
         <Outlet />

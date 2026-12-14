@@ -34,6 +34,7 @@ export interface ThinkingStep {
 }
 
 export interface CompletedThinking {
+  messageId?: string
   steps: ThinkingStep[]
   durationMs: number
 }
@@ -73,10 +74,12 @@ export interface UseChatReturn {
   streaming: StreamingState | null
   /** Bảng thinking của lượt trả lời vừa hoàn tất (hiển thị thu gọn) */
   completedThinking: CompletedThinking | null
+  /** Bản đồ thinking theo từng assistant message ID trong phiên hiện tại */
+  thinkingByMessageId: Record<string, CompletedThinking>
   /** Dừng luồng SSE đang chạy */
   stopStreaming: () => void
-  /** Gửi lại câu hỏi gần nhất sau khi luồng lỗi */
-  retryLastMessage: () => void
+  /** Gửi lại câu hỏi gần nhất (hoặc tin nhắn user chưa có phản hồi) sau khi lỗi */
+  retryLastMessage: (targetMessage?: ConversationMessage) => void
   createNewChat: () => void
   selectConversation: (id: string) => Promise<void>
   deleteConversation: (id: string) => Promise<void>
@@ -116,18 +119,20 @@ export function deduplicateMessages(list: ConversationMessage[]): ConversationMe
     }
   }
 
+  const seenTempUserContent = new Set<string>()
+
   for (const msg of list) {
     if (!msg || !msg.id) continue
 
     if (seenIds.has(msg.id)) continue
 
-    // Chỉ loại bỏ tin nhắn tạm thời nếu tin nhắn chính thức với cùng nội dung đã có mặt
-    if (
-      msg.id.startsWith('temp-') &&
-      msg.role === 'user' &&
-      realUserContent.has(msg.content.trim())
-    ) {
-      continue
+    // Loại bỏ tin nhắn tạm thời nếu tin nhắn chính thức hoặc tin nhắn tạm cùng nội dung đã có mặt
+    if (msg.id.startsWith('temp-') && msg.role === 'user') {
+      const normalized = msg.content.trim()
+      if (realUserContent.has(normalized) || seenTempUserContent.has(normalized)) {
+        continue
+      }
+      seenTempUserContent.add(normalized)
     }
 
     seenIds.add(msg.id)
@@ -135,6 +140,102 @@ export function deduplicateMessages(list: ConversationMessage[]): ConversationMe
   }
 
   return result
+}
+
+const THINKING_STORAGE_PREFIX = 'tillegal_thinking_by_message_'
+const MAX_STORED_THINKING_ENTRIES = 50
+const BRANCH_ORDER_STORAGE_PREFIX = 'tillegal_branch_order_'
+const MAX_STORED_BRANCH_ORDER_ENTRIES = 100
+const REPLACED_IDS_STORAGE_PREFIX = 'tillegal_replaced_message_ids_'
+const MAX_STORED_REPLACED_IDS = 200
+
+function loadStoredReplacedIds(userId?: string | null): Set<string> {
+  try {
+    const key = `${REPLACED_IDS_STORAGE_PREFIX}${userId || 'guest'}`
+    const raw = localStorage.getItem(key)
+    if (!raw) return new Set()
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((id): id is string => typeof id === 'string'))
+      : new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+function saveStoredReplacedIds(
+  userId: string | null | undefined,
+  ids: Set<string>,
+): void {
+  try {
+    const key = `${REPLACED_IDS_STORAGE_PREFIX}${userId || 'guest'}`
+    const arr = Array.from(ids)
+    const trimmed =
+      arr.length > MAX_STORED_REPLACED_IDS ? arr.slice(-MAX_STORED_REPLACED_IDS) : arr
+    localStorage.setItem(key, JSON.stringify(trimmed))
+  } catch {
+    // Bỏ qua lỗi quota hoặc môi trường không có localStorage
+  }
+}
+
+function loadStoredBranchOrder(userId?: string | null): Record<string, string> {
+  try {
+    const key = `${BRANCH_ORDER_STORAGE_PREFIX}${userId || 'guest'}`
+    const raw = localStorage.getItem(key)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveStoredBranchOrder(
+  userId: string | null | undefined,
+  map: Record<string, string>,
+): void {
+  try {
+    const key = `${BRANCH_ORDER_STORAGE_PREFIX}${userId || 'guest'}`
+    const entries = Object.entries(map)
+    const trimmed =
+      entries.length > MAX_STORED_BRANCH_ORDER_ENTRIES
+        ? Object.fromEntries(entries.slice(-MAX_STORED_BRANCH_ORDER_ENTRIES))
+        : map
+    localStorage.setItem(key, JSON.stringify(trimmed))
+  } catch {
+    // Bỏ qua lỗi quota hoặc môi trường không có localStorage
+  }
+}
+
+function loadStoredThinking(userId?: string | null): Record<string, CompletedThinking> {
+  try {
+    const key = `${THINKING_STORAGE_PREFIX}${userId || 'guest'}`
+    const raw = localStorage.getItem(key)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, CompletedThinking>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveStoredThinking(
+  userId: string | null | undefined,
+  map: Record<string, CompletedThinking>,
+): void {
+  try {
+    const key = `${THINKING_STORAGE_PREFIX}${userId || 'guest'}`
+    const entries = Object.entries(map)
+    const trimmed =
+      entries.length > MAX_STORED_THINKING_ENTRIES
+        ? Object.fromEntries(entries.slice(-MAX_STORED_THINKING_ENTRIES))
+        : map
+    localStorage.setItem(key, JSON.stringify(trimmed))
+  } catch {
+    // Bỏ qua lỗi quota hoặc môi trường không có localStorage
+  }
 }
 
 export function useChat(initialConversationId?: string | null): UseChatReturn {
@@ -168,8 +269,19 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
   // Bảng thinking của lượt vừa xong (hiển thị thu gọn tới khi hỏi câu mới)
   const [completedThinking, setCompletedThinking] =
     React.useState<CompletedThinking | null>(null)
+  const [thinkingByMessageId, setThinkingByMessageId] = React.useState<
+    Record<string, CompletedThinking>
+  >(() => loadStoredThinking(userId))
   const streamAbortRef = React.useRef<(() => void) | null>(null)
-  const lastQuestionRef = React.useRef<string | null>(null)
+  const lastQuestionRef = React.useRef<{
+    content: string
+    parentMessageId?: string | null
+    truncateBeforeMessageId?: string | null
+    replaceMessageId?: string | null
+    replaceOriginalCreatedAt?: string | null
+    isBranch?: boolean
+    isRetry?: boolean
+  } | null>(null)
   // Bản sao steps của stream đang chạy (đọc được trong handler sau khi setStreaming(null))
   const streamingStepsRef = React.useRef<ThinkingStep[]>([])
 
@@ -177,6 +289,12 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
   const rawMessagesRef = React.useRef<ConversationMessage[]>([])
   // Bản đồ ghi nhớ nhánh đang chọn cho mỗi tin nhắn anh em (trong bộ nhớ phiên làm việc)
   const activeBranchMapRef = React.useRef<Record<string, number>>({})
+  // Bản đồ ghi nhớ thời điểm gốc của nhánh khi thử lại để giữ nguyên vị trí nhánh
+  const branchOrderMapRef = React.useRef<Record<string, string>>(
+    loadStoredBranchOrder(userId),
+  )
+  // Tập ID tin nhắn user lỗi đã được thay thế sau khi thử lại thành công (tránh xuất hiện lại từ server)
+  const replacedMessageIdsRef = React.useRef<Set<string>>(loadStoredReplacedIds(userId))
 
   const activeConversationIdRef = React.useRef<string | null>(activeConversationId)
   React.useEffect(() => {
@@ -199,6 +317,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     setMessages([])
     setAttachments([])
     setUploadTasks([])
+    setThinkingByMessageId(loadStoredThinking(userId))
+    branchOrderMapRef.current = loadStoredBranchOrder(userId)
+    replacedMessageIdsRef.current = loadStoredReplacedIds(userId)
     setConversations(chatApi.getLocalConversations(userId))
 
     chatApi
@@ -265,12 +386,15 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         const remoteMessages = await chatApi.getMessages(activeConversationId!)
         if (isMounted) {
           const deduplicated = deduplicateMessages(
-            Array.isArray(remoteMessages) ? remoteMessages : [],
+            (Array.isArray(remoteMessages) ? remoteMessages : []).filter(
+              (m) => !replacedMessageIdsRef.current.has(m.id),
+            ),
           )
           rawMessagesRef.current = deduplicated
           const finalMessages = buildMessageThread(
             deduplicated,
             activeBranchMapRef.current,
+            branchOrderMapRef.current,
           )
           setMessages(finalMessages)
         }
@@ -393,7 +517,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         return
       }
       setActiveConversationId(id)
+      setStreaming(null)
       setCompletedThinking(null)
+      lastQuestionRef.current = null
     },
     [conversations, userId],
   )
@@ -406,7 +532,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     setAttachments([])
     setUploadTasks([])
     setError(null)
+    setStreaming(null)
     setCompletedThinking(null)
+    lastQuestionRef.current = null
   }, [])
 
   const deleteConversation = React.useCallback(
@@ -497,6 +625,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         const finalMessages = buildMessageThread(
           rawMessagesRef.current,
           activeBranchMapRef.current,
+          branchOrderMapRef.current,
         )
         setMessages(finalMessages)
 
@@ -526,6 +655,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         const finalMessages = buildMessageThread(
           rawMessagesRef.current,
           activeBranchMapRef.current,
+          branchOrderMapRef.current,
         )
         setMessages(finalMessages)
 
@@ -541,105 +671,10 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     [isLoading],
   )
 
-  const editMessage = React.useCallback(
-    async (messageId: string, newContent: string) => {
-      const trimmed = newContent.trim()
-      const convId = activeConversationIdRef.current
-      if (!trimmed || !convId || isLoading) return
-
-      const targetMsg =
-        rawMessagesRef.current.find((m) => m.id === messageId) ||
-        messages.find((m) => m.id === messageId)
-      if (!targetMsg) return
-
-      if (targetMsg.content.trim() === trimmed) {
-        return
-      }
-
-      setIsLoading(true)
-      setError(null)
-
-      try {
-        const parentMessageId = targetMsg.parentMessageId ?? null
-
-        let newBranchedUserMsg: ConversationMessage
-        let assistantMsg: ConversationMessage
-
-        try {
-          const response = await chatApi.askQuestion(
-            convId,
-            trimmed,
-            parentMessageId,
-            workflowMode,
-          )
-          newBranchedUserMsg = response.userMessage
-          assistantMsg = response.assistantMessage
-        } catch {
-          const fallbackUserId = `user-${Date.now()}`
-          newBranchedUserMsg = {
-            id: fallbackUserId,
-            conversationId: convId,
-            parentMessageId,
-            role: 'user',
-            content: trimmed,
-            createdAt: new Date().toISOString(),
-            workflowMode,
-          }
-          const reply = generateAssistantReply(trimmed)
-          const modeNotice = isLawyer
-            ? '[Đa Agent - Chuyên sâu] Hệ thống đã tổng hợp ý kiến từ nhiều chuyên gia pháp lý.\n\n'
-            : ''
-          assistantMsg = {
-            id: `asst-${Date.now()}`,
-            conversationId: convId,
-            parentMessageId: fallbackUserId,
-            role: 'assistant',
-            content: `${modeNotice}${reply.content}`,
-            citations: reply.citations,
-            createdAt: new Date().toISOString(),
-            workflowMode,
-          }
-        }
-
-        // Cập nhật danh sách toàn bộ tin nhắn từ Backend DB
-        rawMessagesRef.current = deduplicateMessages([
-          ...rawMessagesRef.current,
-          newBranchedUserMsg,
-          assistantMsg,
-        ])
-
-        // Tìm tất cả các tin nhắn người dùng cùng nhánh (cùng cha) để đặt nhánh mới nhất làm active
-        const siblings = rawMessagesRef.current.filter(
-          (m) => (m.parentMessageId ?? null) === parentMessageId && m.role === 'user',
-        )
-        siblings.sort(
-          (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-        )
-        const newBranchIdx = Math.max(0, siblings.length - 1)
-        for (const s of siblings) {
-          activeBranchMapRef.current[s.id] = newBranchIdx
-        }
-
-        const finalMessages = buildMessageThread(
-          rawMessagesRef.current,
-          activeBranchMapRef.current,
-        )
-        setMessages(finalMessages)
-
-        toast.success('Đã tạo nhánh câu hỏi mới')
-      } catch (err) {
-        const msg = (err as Error).message || 'Không thể tạo nhánh mới'
-        setError(msg)
-        toast.error(msg)
-      } finally {
-        setIsLoading(false)
-      }
-    },
-    [isLoading, isLawyer, messages, workflowMode],
-  )
-
   const switchMessageBranch = React.useCallback(
     (messageId: string, branchIndex: number) => {
+      if (isLoading) return
+
       const targetMsg =
         rawMessagesRef.current.find((m) => m.id === messageId) ||
         messages.find((m) => m.id === messageId)
@@ -650,7 +685,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         (m) => (m.parentMessageId ?? null) === parentMessageId && m.role === 'user',
       )
       siblings.sort(
-        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+        (a, b) =>
+          new Date(branchOrderMapRef.current[a.id] ?? a.createdAt).getTime() -
+          new Date(branchOrderMapRef.current[b.id] ?? b.createdAt).getTime(),
       )
 
       if (branchIndex < 0 || branchIndex >= siblings.length) return
@@ -659,13 +696,19 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         activeBranchMapRef.current[s.id] = branchIndex
       }
 
+      // Xóa trạng thái lỗi/streaming cũ của nhánh trước để nút Thử lại luôn bám đúng nhánh đang xem
+      setStreaming(null)
+      setCompletedThinking(null)
+      lastQuestionRef.current = null
+
       const newMessages = buildMessageThread(
         rawMessagesRef.current,
         activeBranchMapRef.current,
+        branchOrderMapRef.current,
       )
       setMessages(newMessages)
     },
-    [messages],
+    [isLoading, messages],
   )
 
   const forkConversation = React.useCallback(
@@ -745,53 +788,116 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     streamAbortRef.current?.()
   }, [])
 
-  const sendMessage = React.useCallback(
-    async (content: string) => {
+  const sendMessageInternal = React.useCallback(
+    async (
+      content: string,
+      options?: {
+        parentMessageId?: string | null
+        truncateBeforeMessageId?: string | null
+        replaceMessageId?: string | null
+        replaceOriginalCreatedAt?: string | null
+        isBranch?: boolean
+        isRetry?: boolean
+      },
+    ) => {
       const trimmed = content.trim()
       if (!trimmed || isSendingRef.current || isLoading) return
 
       isSendingRef.current = true
       setError(null)
-      lastQuestionRef.current = trimmed
 
       const tempId = `temp-${Date.now()}`
-      const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null
-      const parentMessageId = lastMessage?.id ?? null
+      const hasExplicitParent = Boolean(options && 'parentMessageId' in options)
+      const lastRealMessage = [...messages]
+        .reverse()
+        .find((m) => m?.id && !m.id.startsWith('temp-'))
+      const parentMessageId = hasExplicitParent
+        ? (options?.parentMessageId ?? null)
+        : (lastRealMessage?.id ?? null)
 
-      // 1. Tạo tin nhắn tạm của user trên UI
+      lastQuestionRef.current = {
+        content: trimmed,
+        parentMessageId,
+        truncateBeforeMessageId: options?.truncateBeforeMessageId ?? null,
+        replaceMessageId: options?.replaceMessageId ?? null,
+        replaceOriginalCreatedAt: options?.replaceOriginalCreatedAt ?? null,
+        isBranch: options?.isBranch ?? false,
+        isRetry: options?.isRetry ?? false,
+      }
+
+      // 1. Tạo tin nhắn tạm của user trên UI (thay thế tin nhắn tạm bị lỗi/dừng trước đó nếu có)
       const tempUserMessage: ConversationMessage = {
         id: tempId,
-        conversationId: activeConversationId || 'pending',
+        conversationId: activeConversationIdRef.current || 'pending',
         parentMessageId,
         role: 'user',
         content: trimmed,
         createdAt: new Date().toISOString(),
       }
 
-      setMessages((prev) =>
-        deduplicateMessages([...(Array.isArray(prev) ? prev : []), tempUserMessage]),
-      )
+      setMessages((prev) => {
+        const safePrev = Array.isArray(prev) ? prev : []
+        let base = safePrev
+        if (options?.truncateBeforeMessageId) {
+          const cutIdx = safePrev.findIndex(
+            (m) => m.id === options.truncateBeforeMessageId,
+          )
+          if (cutIdx !== -1) {
+            base = safePrev.slice(0, cutIdx)
+          }
+        }
+        let end = base.length
+        while (
+          end > 0 &&
+          base[end - 1]?.role === 'user' &&
+          base[end - 1]?.id.startsWith('temp-')
+        ) {
+          end -= 1
+        }
+        return deduplicateMessages([...base.slice(0, end), tempUserMessage])
+      })
       setIsLoading(true)
 
       try {
-        let convId = activeConversationId
+        let convId = activeConversationIdRef.current
 
-        // Nếu chưa có hội thoại, tự động tạo mới
+        // Nếu chưa có hội thoại, tự động tạo mới (giữ nguyên tiêu đề gốc, chỉ rút gọn bằng CSS truncate khi hiển thị)
         if (!convId) {
           const newConv = await chatApi.createConversation(
             {
-              title: trimmed.length > 45 ? `${trimmed.slice(0, 42)}...` : trimmed,
+              title: trimmed.replace(/\s+/g, ' ').slice(0, 200).trim(),
             },
             userId,
           )
           convId = newConv.id
           // Đánh dấu bỏ qua fetch tự động trong useEffect để tránh nhân đôi tin nhắn
           skipFetchForConvIdRef.current = convId
+          activeConversationIdRef.current = convId
           setActiveConversationId(convId)
           setConversations((prev) => [
             newConv,
             ...(Array.isArray(prev) ? prev.filter((c) => c.id !== newConv.id) : []),
           ])
+        }
+
+        const selectTargetBranchIfNeeded = (targetUserMessageId?: string | null) => {
+          if (!options?.isBranch) return
+          const siblings = rawMessagesRef.current.filter(
+            (m) => (m.parentMessageId ?? null) === parentMessageId && m.role === 'user',
+          )
+          siblings.sort(
+            (a, b) =>
+              new Date(branchOrderMapRef.current[a.id] ?? a.createdAt).getTime() -
+              new Date(branchOrderMapRef.current[b.id] ?? b.createdAt).getTime(),
+          )
+          const matchedIdx = targetUserMessageId
+            ? siblings.findIndex((s) => s.id === targetUserMessageId)
+            : -1
+          const targetIdx =
+            matchedIdx !== -1 ? matchedIdx : Math.max(0, siblings.length - 1)
+          for (const s of siblings) {
+            activeBranchMapRef.current[s.id] = targetIdx
+          }
         }
 
         /**
@@ -816,11 +922,26 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
             ...newItems,
           ])
 
+          if (options?.replaceOriginalCreatedAt && response.userMessage?.id) {
+            branchOrderMapRef.current[response.userMessage.id] =
+              options.replaceOriginalCreatedAt
+            if (options.replaceMessageId) {
+              delete branchOrderMapRef.current[options.replaceMessageId]
+            }
+            saveStoredBranchOrder(userId, branchOrderMapRef.current)
+          }
+
+          selectTargetBranchIfNeeded(response.userMessage?.id)
+
           const finalMessages = buildMessageThread(
             rawMessagesRef.current,
             activeBranchMapRef.current,
+            branchOrderMapRef.current,
           )
           setMessages(finalMessages)
+          if (options?.isBranch) {
+            toast.success('Đã tạo nhánh câu hỏi mới')
+          }
         }
 
         // ----- Luồng streaming (SSE) -----
@@ -846,27 +967,31 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
             },
             onStatus: (status) => {
               receivedAnyEvent = true
-              setStreaming((prev) => {
-                if (!prev) return prev
-                const step: ThinkingStep = {
-                  stage: status.stage,
-                  label: status.label || status.stage,
-                  at: Date.now(),
-                }
-                const steps = prev.steps
-                // Bỏ qua event trùng nhãn liên tiếp (nhiều node cùng stage)
-                if (steps.length > 0 && steps[steps.length - 1]?.label === step.label) {
-                  return prev
-                }
-                const nextSteps = [...steps, step]
-                streamingStepsRef.current = nextSteps
-                return {
-                  ...prev,
-                  status: 'streaming',
-                  label: step.label,
-                  steps: nextSteps,
-                }
-              })
+              const step: ThinkingStep = {
+                stage: status.stage,
+                label: status.label || status.stage,
+                at: Date.now(),
+              }
+              const prevSteps = streamingStepsRef.current
+              // Bỏ qua event trùng nhãn liên tiếp (nhiều node cùng stage)
+              if (
+                prevSteps.length > 0 &&
+                prevSteps[prevSteps.length - 1]?.label === step.label
+              ) {
+                return
+              }
+              const nextSteps = [...prevSteps, step]
+              streamingStepsRef.current = nextSteps
+              setStreaming((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      status: 'streaming',
+                      label: step.label,
+                      steps: nextSteps,
+                    }
+                  : prev,
+              )
             },
             onCitations: (citations) => {
               streamResult.citations = citations
@@ -881,13 +1006,118 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         )
         streamAbortRef.current = handle.abort
 
+        const syncFailedMessageOnError = async () => {
+          try {
+            const remoteMessages = await chatApi.getMessages(convId)
+            const deduplicated = deduplicateMessages(
+              (Array.isArray(remoteMessages) ? remoteMessages : []).filter(
+                (m) => !replacedMessageIdsRef.current.has(m.id),
+              ),
+            )
+            if (deduplicated.length > 0) {
+              const childrenIds = new Set(
+                deduplicated
+                  .map((m) => m.parentMessageId)
+                  .filter((id): id is string => Boolean(id)),
+              )
+              const failedSamePrompt = deduplicated
+                .filter(
+                  (m) =>
+                    m.role === 'user' &&
+                    (m.parentMessageId ?? null) === parentMessageId &&
+                    m.content.trim() === trimmed &&
+                    !childrenIds.has(m.id),
+                )
+                .sort(
+                  (a, b) =>
+                    new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+                )
+
+              // Nếu là lần thử lại và backend vừa tạo thêm tin nhắn lỗi trùng mới,
+              // xóa/ẩn ngay các bản sao lỗi thừa để không sinh thêm nhánh
+              const keepId = options?.replaceMessageId || failedSamePrompt[0]?.id || null
+              const extraFailed = failedSamePrompt.filter(
+                (m) => keepId && m.id !== keepId,
+              )
+              if (extraFailed.length > 0) {
+                for (const extra of extraFailed) {
+                  replacedMessageIdsRef.current.add(extra.id)
+                  void chatApi.deleteMessage(convId, extra.id).catch(() => {})
+                }
+                saveStoredReplacedIds(userId, replacedMessageIdsRef.current)
+              }
+
+              rawMessagesRef.current = deduplicated.filter(
+                (m) => !replacedMessageIdsRef.current.has(m.id),
+              )
+
+              const keptFailed = failedSamePrompt.find((m) => m.id === keepId)
+              if (keptFailed) {
+                if (lastQuestionRef.current) {
+                  lastQuestionRef.current = {
+                    ...lastQuestionRef.current,
+                    replaceMessageId: keptFailed.id,
+                    replaceOriginalCreatedAt:
+                      lastQuestionRef.current.replaceOriginalCreatedAt ||
+                      branchOrderMapRef.current[keptFailed.id] ||
+                      keptFailed.createdAt,
+                  }
+                }
+                selectTargetBranchIfNeeded(keptFailed.id)
+                setMessages(
+                  buildMessageThread(
+                    rawMessagesRef.current,
+                    activeBranchMapRef.current,
+                    branchOrderMapRef.current,
+                  ),
+                )
+                return
+              }
+            }
+          } catch {
+            // Bỏ qua nếu không đồng bộ được lúc lỗi mạng
+          }
+
+          // Nếu backend chưa lưu tin nhắn lỗi (ví dụ rollback khi lỗi), vẫn dựng thanh nhánh
+          // gồm cả nhánh mới bị lỗi để người dùng thấy 2/2 và có thể chuyển qua lại giữa các nhánh
+          if (options?.isBranch) {
+            const withTemp = deduplicateMessages([
+              ...rawMessagesRef.current.filter((m) => m && m.id !== tempId),
+              tempUserMessage,
+            ])
+            const siblings = withTemp.filter(
+              (m) => (m.parentMessageId ?? null) === parentMessageId && m.role === 'user',
+            )
+            siblings.sort(
+              (a, b) =>
+                new Date(branchOrderMapRef.current[a.id] ?? a.createdAt).getTime() -
+                new Date(branchOrderMapRef.current[b.id] ?? b.createdAt).getTime(),
+            )
+            const tempIdx = siblings.findIndex((s) => s.id === tempId)
+            const tempBranchMap = { ...activeBranchMapRef.current }
+            if (tempIdx !== -1) {
+              for (const s of siblings) {
+                tempBranchMap[s.id] = tempIdx
+              }
+            }
+            setMessages(
+              buildMessageThread(withTemp, tempBranchMap, branchOrderMapRef.current),
+            )
+          }
+        }
+
         try {
           await handle.done
         } catch (streamErr) {
           const aborted = streamErr instanceof ApiError && streamErr.status === 499
+          const streamUnsupported =
+            streamErr instanceof ApiError &&
+            (streamErr.status === 404 ||
+              streamErr.status === 405 ||
+              streamErr.status === 501)
 
-          if (!receivedAnyEvent && !aborted) {
-            // Backend cũ (404/501...) hoặc lỗi mạng trước event đầu → fallback
+          if (!receivedAnyEvent && streamUnsupported) {
+            // Backend cũ không hỗ trợ endpoint SSE (404/405/501) → fallback legacy
             setStreaming(null)
             await runLegacyPath(convId)
             return
@@ -901,7 +1131,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
             return
           }
 
-          // Lỗi xảy ra giữa luồng (sau khi đã có event) → hiển thị trong bubble
+          await syncFailedMessageOnError()
+
+          // Lỗi máy chủ / AI service / mất kết nối → hiển thị trong bubble để người dùng thử lại
           setStreaming((prev) =>
             prev
               ? {
@@ -920,6 +1152,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         }
 
         if (streamResult.error) {
+          await syncFailedMessageOnError()
           setStreaming({
             status: 'error',
             label: null,
@@ -930,6 +1163,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         }
 
         if (!streamResult.done) {
+          await syncFailedMessageOnError()
           // Stream kết thúc đột ngột mà không có event done/error
           setStreaming({
             status: 'error',
@@ -953,40 +1187,147 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
           workflowMode,
         }
 
+        // Nếu đang thử lại tại một nhánh lỗi đã lưu trong DB, xóa tin nhắn user lỗi cũ để không tạo thêm nhánh mới
+        const replaceId = options?.replaceMessageId
+        if (replaceId && !replaceId.startsWith('temp-')) {
+          replacedMessageIdsRef.current.add(replaceId)
+          saveStoredReplacedIds(userId, replacedMessageIdsRef.current)
+          try {
+            await chatApi.deleteMessage(convId, replaceId)
+          } catch {
+            // Bỏ qua nếu backend không cho xóa hoặc đã bị xóa trước đó
+          }
+        }
+
         try {
           // Làm mới tin nhắn từ máy chủ để lấy userMessage chính thức (ID thật)
           const remoteMessages = await chatApi.getMessages(convId)
-          const deduplicated = deduplicateMessages(
-            Array.isArray(remoteMessages) ? remoteMessages : [],
-          )
+          const filteredRemote = (
+            Array.isArray(remoteMessages) ? remoteMessages : []
+          ).filter((m) => !replacedMessageIdsRef.current.has(m.id))
+          const deduplicated = deduplicateMessages(filteredRemote)
           if (deduplicated.length > 0) {
             rawMessagesRef.current = deduplicated
           } else {
             rawMessagesRef.current = deduplicateMessages([
-              ...rawMessagesRef.current.filter((m) => m && m.id !== tempId),
+              ...rawMessagesRef.current.filter(
+                (m) => m && m.id !== tempId && !replacedMessageIdsRef.current.has(m.id),
+              ),
               assistantMessage,
             ])
           }
         } catch {
           rawMessagesRef.current = deduplicateMessages([
-            ...rawMessagesRef.current.filter((m) => m && m.id !== tempId),
+            ...rawMessagesRef.current.filter(
+              (m) => m && m.id !== tempId && !replacedMessageIdsRef.current.has(m.id),
+            ),
             assistantMessage,
           ])
         }
 
+        // Xác định tin nhắn user mới vừa được tạo từ lần thử lại để giữ nguyên vị trí nhánh ban đầu
+        let newUserMessageId: string | null = null
+        if (options?.replaceOriginalCreatedAt || options?.isRetry) {
+          const matchedAssistant = doneData.assistantMessageId
+            ? rawMessagesRef.current.find(
+                (m) =>
+                  m.role === 'assistant' &&
+                  m.id.toLowerCase() === doneData.assistantMessageId.toLowerCase(),
+              )
+            : [...rawMessagesRef.current].reverse().find((m) => m.role === 'assistant')
+          if (matchedAssistant?.parentMessageId) {
+            newUserMessageId = matchedAssistant.parentMessageId
+          } else {
+            const latestSibling = rawMessagesRef.current
+              .filter(
+                (m) =>
+                  m.role === 'user' && (m.parentMessageId ?? null) === parentMessageId,
+              )
+              .sort(
+                (a, b) =>
+                  new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+              )[0]
+            newUserMessageId = latestSibling?.id ?? null
+          }
+
+          // Nếu là thử lại thành công, dọn sạch mọi tin nhắn user lỗi cùng nội dung chưa có phản hồi con
+          if (options?.isRetry && newUserMessageId) {
+            const childrenIds = new Set(
+              rawMessagesRef.current
+                .map((m) => m.parentMessageId)
+                .filter((id): id is string => Boolean(id)),
+            )
+            const orphanDuplicates = rawMessagesRef.current.filter(
+              (m) =>
+                m.role === 'user' &&
+                m.id !== newUserMessageId &&
+                (m.parentMessageId ?? null) === parentMessageId &&
+                m.content.trim() === trimmed &&
+                !childrenIds.has(m.id),
+            )
+            if (orphanDuplicates.length > 0) {
+              for (const dup of orphanDuplicates) {
+                replacedMessageIdsRef.current.add(dup.id)
+                void chatApi.deleteMessage(convId, dup.id).catch(() => {})
+              }
+              saveStoredReplacedIds(userId, replacedMessageIdsRef.current)
+              rawMessagesRef.current = rawMessagesRef.current.filter(
+                (m) => !replacedMessageIdsRef.current.has(m.id),
+              )
+            }
+          }
+
+          if (newUserMessageId && options?.replaceOriginalCreatedAt) {
+            branchOrderMapRef.current[newUserMessageId] = options.replaceOriginalCreatedAt
+            if (replaceId) {
+              delete branchOrderMapRef.current[replaceId]
+            }
+            saveStoredBranchOrder(userId, branchOrderMapRef.current)
+          }
+        }
+
+        selectTargetBranchIfNeeded(newUserMessageId)
+
         // Lưu bảng thinking của lượt vừa xong rồi mới tắt bubble streaming
         const steps = streamingStepsRef.current
-        setStreaming(null)
-        setCompletedThinking(
-          steps.length > 0
-            ? { steps, durationMs: Date.now() - thinkingStartRef.current }
-            : null,
-        )
         const finalMessages = buildMessageThread(
           rawMessagesRef.current,
           activeBranchMapRef.current,
+          branchOrderMapRef.current,
         )
+        const lastAssistant = [...finalMessages]
+          .reverse()
+          .find((m) => m.role === 'assistant')
+        const resolvedAssistantId = lastAssistant?.id || assistantMessage.id
+        const completed: CompletedThinking | null =
+          steps.length > 0
+            ? {
+                messageId: resolvedAssistantId,
+                steps,
+                durationMs: Date.now() - thinkingStartRef.current,
+              }
+            : null
+        setStreaming(null)
+        setCompletedThinking(completed)
+        if (completed && resolvedAssistantId) {
+          setThinkingByMessageId((prev) => {
+            const next: Record<string, CompletedThinking> = {
+              ...prev,
+              [resolvedAssistantId]: completed,
+              [resolvedAssistantId.toLowerCase()]: completed,
+            }
+            if (doneData.assistantMessageId) {
+              next[doneData.assistantMessageId] = completed
+              next[doneData.assistantMessageId.toLowerCase()] = completed
+            }
+            saveStoredThinking(userId, next)
+            return next
+          })
+        }
         setMessages(finalMessages)
+        if (options?.isBranch && !options?.replaceMessageId) {
+          toast.success('Đã tạo nhánh câu hỏi mới')
+        }
       } catch (err) {
         const errorMsg = (err as Error).message || 'Không thể gửi câu hỏi đến máy chủ'
         setError(errorMsg)
@@ -1003,16 +1344,71 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         setIsLoading(false)
       }
     },
-    [activeConversationId, isLoading, messages, userId, workflowMode],
+    [isLoading, messages, userId, workflowMode],
   )
 
-  const retryLastMessage = React.useCallback(() => {
-    const content = lastQuestionRef.current
-    if (content) {
+  const sendMessage = React.useCallback(
+    async (content: string) => {
+      await sendMessageInternal(content)
+    },
+    [sendMessageInternal],
+  )
+
+  const editMessage = React.useCallback(
+    async (messageId: string, newContent: string) => {
+      const trimmed = newContent.trim()
+      const convId = activeConversationIdRef.current
+      if (!trimmed || !convId || isLoading) return
+
+      const targetMsg =
+        rawMessagesRef.current.find((m) => m.id === messageId) ||
+        messages.find((m) => m.id === messageId)
+      if (!targetMsg) return
+
+      if (targetMsg.content.trim() === trimmed) {
+        return
+      }
+
+      await sendMessageInternal(trimmed, {
+        parentMessageId: targetMsg.parentMessageId ?? null,
+        truncateBeforeMessageId: messageId,
+        isBranch: true,
+      })
+    },
+    [isLoading, messages, sendMessageInternal],
+  )
+
+  const retryLastMessage = React.useCallback(
+    (targetMessage?: ConversationMessage) => {
       setStreaming(null)
-      void sendMessage(content)
-    }
-  }, [sendMessage])
+      if (targetMessage && targetMessage.role === 'user') {
+        const isPersisted = !targetMessage.id.startsWith('temp-')
+        void sendMessageInternal(targetMessage.content, {
+          parentMessageId: targetMessage.parentMessageId ?? null,
+          truncateBeforeMessageId: targetMessage.id,
+          replaceMessageId: isPersisted ? targetMessage.id : null,
+          replaceOriginalCreatedAt: isPersisted
+            ? (branchOrderMapRef.current[targetMessage.id] ?? targetMessage.createdAt)
+            : null,
+          isBranch: true,
+          isRetry: true,
+        })
+        return
+      }
+      const last = lastQuestionRef.current
+      if (last) {
+        void sendMessageInternal(last.content, {
+          parentMessageId: last.parentMessageId,
+          truncateBeforeMessageId: last.truncateBeforeMessageId,
+          replaceMessageId: last.replaceMessageId,
+          replaceOriginalCreatedAt: last.replaceOriginalCreatedAt,
+          isBranch: last.isBranch,
+          isRetry: true,
+        })
+      }
+    },
+    [sendMessageInternal],
+  )
 
   const refreshAttachments = React.useCallback(async () => {
     if (!activeConversationId) return
@@ -1071,10 +1467,15 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
         try {
           const firstFileName = validFiles[0]?.name || 'Mới'
           const firstTitle = `Tài liệu: ${firstFileName}`
+            .replace(/\s+/g, ' ')
+            .slice(0, 200)
+            .trim()
+            .replace(/\s+/g, ' ')
+            .slice(0, 200)
+            .trim()
           const newConv = await chatApi.createConversation(
             {
-              title:
-                firstTitle.length > 45 ? `${firstTitle.slice(0, 42)}...` : firstTitle,
+              title: firstTitle,
             },
             userId,
           )
@@ -1221,6 +1622,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     sendMessage,
     streaming,
     completedThinking,
+    thinkingByMessageId,
     stopStreaming,
     retryLastMessage,
     createNewChat,
