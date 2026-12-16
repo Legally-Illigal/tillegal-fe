@@ -36,6 +36,7 @@ import {
   isLawyerUser,
   isMultiAgentWorkflow,
 } from './utils/workflow-helpers'
+import { extractReferenceSection, mergeMessageCitations } from './utils/citation-helpers'
 import { buildMessageThread } from './utils/message-tree'
 
 describe('Chat Feature', () => {
@@ -645,6 +646,161 @@ describe('Chat Feature', () => {
 
       fireEvent.click(badge)
       expect(handleSelect).toHaveBeenCalledWith(citations[0])
+    })
+
+    it('strips the entire Nguồn tham khảo section from rendered chat content for both regular users and lawyers', () => {
+      const rawContent = [
+        'Câu trả lời',
+        'Người sử dụng đất có quyền thừa kế theo luật định [R1].',
+        '',
+        'Nguồn tham khảo',
+        '- [R1] Luật Đất đai 2024 (31/2024/QH15) - Điều 45 (https://thuvienphapluat.vn/luat-dat-dai-2024)',
+        '- [R2] Bộ luật Dân sự 2015 - Điều 609',
+        '',
+        'Kết quả kiểm chứng',
+        '• Đã đối chiếu văn bản hiện hành.',
+      ].join('\n')
+
+      const { rerender } = render(
+        <MessageContent content={rawContent} citations={citations} isLawyer={false} />,
+      )
+
+      expect(
+        screen.getByText(/Người sử dụng đất có quyền thừa kế theo luật định/i),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/Nguồn tham khảo/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/thuvienphapluat\.vn/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Bộ luật Dân sự 2015/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Kết quả kiểm chứng/i)).not.toBeInTheDocument()
+
+      rerender(
+        <MessageContent content={rawContent} citations={citations} isLawyer={true} />,
+      )
+      expect(screen.getByText(/Kết quả kiểm chứng/i)).toBeInTheDocument()
+      expect(screen.queryByText(/Nguồn tham khảo/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/thuvienphapluat\.vn/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Bộ luật Dân sự 2015/i)).not.toBeInTheDocument()
+    })
+
+    it('extracts and merges reference links into citations for the right-side drawer', () => {
+      const rawContent = [
+        'Nội dung tư vấn [R1] và [R2].',
+        '',
+        'Nguồn tham khảo',
+        '- [R1] Luật Đất đai 2024 (31/2024/QH15) - Điều 45 (https://thuvienphapluat.vn/luat-dat-dai-2024)',
+        '- [R2] Bộ luật Dân sự 2015 (91/2015/QH13) - Điều 609 (https://thuvienphapluat.vn/bl-dan-su-2015)',
+      ].join('\n')
+
+      const extracted = extractReferenceSection(rawContent)
+      expect(extracted.cleanedContent).toBe('Nội dung tư vấn [R1] và [R2].')
+      expect(extracted.referenceLines).toHaveLength(2)
+
+      const merged = mergeMessageCitations(citations, rawContent)
+      expect(merged).toHaveLength(2)
+      expect(merged[0]?.sourceUrl).toBe('https://thuvienphapluat.vn/luat-dat-dai-2024')
+      expect(merged[0]?.documentTitle).toBe('Luật Đất đai 2024')
+      expect(merged[1]?.index).toBe(2)
+      expect(merged[1]?.sourceUrl).toBe('https://thuvienphapluat.vn/bl-dan-su-2015')
+    })
+
+    it('groups multi-line reference blocks (document, article, URL, validity) into a single CitationItem per reference', () => {
+      const rawContent = [
+        'Nội dung tư vấn [R1] và [R2].',
+        '',
+        'Nguồn tham khảo',
+        '- Thông tư 11/2015/TT-BKHCN của Bộ Khoa học và Công nghệ',
+        '- Điều 19; Khoản 2; Điểm c',
+        '- Hiệu lực: Còn hiệu lực',
+        '- URL: https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=70821',
+        '',
+        '- Nghị định 99/2013/NĐ-CP của Chính phủ',
+        '- Điều 11; Khoản 1',
+        '- URL: https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=32702',
+      ].join('\n')
+
+      const merged = mergeMessageCitations(null, rawContent)
+      expect(merged).toHaveLength(2)
+
+      expect(merged[0]).toMatchObject({
+        index: 1,
+        documentTitle: 'Thông tư 11/2015/TT-BKHCN của Bộ Khoa học và Công nghệ',
+        documentNumber: '11/2015/TT-BKHCN',
+        articleReference: 'Điều 19; Khoản 2; Điểm c',
+        validityStatus: 'active',
+        sourceUrl: 'https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=70821',
+      })
+
+      expect(merged[1]).toMatchObject({
+        index: 2,
+        documentTitle: 'Nghị định 99/2013/NĐ-CP của Chính phủ',
+        documentNumber: '99/2013/NĐ-CP',
+        articleReference: 'Điều 11; Khoản 1',
+        sourceUrl: 'https://vbpl.vn/TW/Pages/vbpq-toanvan.aspx?ItemID=32702',
+      })
+    })
+
+    it('extracts consolidated document numbers without a year such as 06/VBHN-BKHCN', () => {
+      const rawContent = [
+        'Nội dung [R1].',
+        '',
+        'Nguồn tham khảo',
+        '- Thông tư 06/VBHN-BKHCN của Bộ Khoa học và Công nghệ',
+        '- Điều 84; Khoản 2; Điểm b',
+        '- URL: https://vbpl.vn/van-ban/chi-tiet/71',
+      ].join('\n')
+
+      const merged = mergeMessageCitations(null, rawContent)
+      expect(merged).toHaveLength(1)
+      expect(merged[0]).toMatchObject({
+        index: 1,
+        documentTitle: 'Thông tư 06/VBHN-BKHCN của Bộ Khoa học và Công nghệ',
+        documentNumber: '06/VBHN-BKHCN',
+        articleReference: 'Điều 84; Khoản 2; Điểm b',
+        sourceUrl: 'https://vbpl.vn/van-ban/chi-tiet/71',
+      })
+    })
+
+    it('moves citation cards out of MessageItem bubble and opens drawer with all citations via badge or footer button', () => {
+      const handleSelectCitation = vi.fn()
+      const msg: ConversationMessage = {
+        id: 'asst-cit-1',
+        conversationId: 'conv-1',
+        role: 'assistant',
+        content: [
+          'Căn cứ quy định hiện hành [R1].',
+          '',
+          'Nguồn tham khảo',
+          '- [R1] Luật Đất đai 2024 (31/2024/QH15) - Điều 45 (https://thuvienphapluat.vn/luat-dat-dai-2024)',
+          '- [R2] Bộ luật Dân sự 2015 - Điều 609',
+        ].join('\n'),
+        citations,
+        createdAt: '2026-12-15T10:00:00Z',
+      }
+
+      render(
+        <MessageItem
+          message={msg}
+          isLawyer={true}
+          onSelectCitation={handleSelectCitation}
+        />,
+      )
+
+      // Không còn hiển thị khối thẻ CitationCard hoặc text Nguồn tham khảo trong đoạn chat
+      expect(screen.queryByText(/Xem toàn văn trích dẫn/i)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(/Bấm vào để xem toàn văn trích đoạn/i),
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText(/thuvienphapluat\.vn/i)).not.toBeInTheDocument()
+
+      // Bấm nút mở danh sách căn cứ pháp lý sẽ truyền toàn bộ danh sách trích dẫn sang popup bên phải
+      const openDrawerBtn = screen.getByTitle('Mở danh sách căn cứ pháp lý viện dẫn')
+      fireEvent.click(openDrawerBtn)
+
+      expect(handleSelectCitation).toHaveBeenCalledTimes(1)
+      const [selected, allCitations] = handleSelectCitation.mock.calls[0] ?? []
+      expect(selected?.index).toBe(1)
+      expect(allCitations).toHaveLength(2)
+      expect(allCitations?.[1]?.index).toBe(2)
     })
   })
 

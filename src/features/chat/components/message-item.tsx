@@ -15,17 +15,18 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { CitationCard, type CitationItem } from '@/features/citation'
+import type { CitationItem } from '@/features/citation'
 import { cn } from '@/lib/utils'
 import type { CompletedThinking } from '../hooks/use-chat'
 import type { ConversationMessage } from '../types/chat.types'
+import { mergeMessageCitations } from '../utils/citation-helpers'
 import { MessageContent } from './message-content'
 import { CompletedThinkingPanel } from './thinking-panel'
 
 export interface MessageItemProps {
   message: ConversationMessage
   thinking?: CompletedThinking | null
-  onSelectCitation?: (citation: CitationItem) => void
+  onSelectCitation?: (citation: CitationItem, allCitations?: CitationItem[]) => void
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>
   onEditInPlace?: (messageId: string, newContent: string) => Promise<void>
   onSwitchBranch?: (messageId: string, branchIndex: number) => void
@@ -62,6 +63,21 @@ export function MessageItem({
   const totalBranches = branches.length
   const activeBranchIndex = message.activeBranchIndex ?? 0
   const hasBranches = totalBranches > 1
+
+  const messageCitations = React.useMemo(
+    () => (isUser ? [] : mergeMessageCitations(message.citations, message.content)),
+    [isUser, message.citations, message.content],
+  )
+
+  const handleSelectMessageCitation = React.useCallback(
+    (citation: CitationItem) => {
+      onSelectCitation?.(
+        citation,
+        messageCitations.length > 0 ? messageCitations : [citation],
+      )
+    },
+    [onSelectCitation, messageCitations],
+  )
 
   // Đồng bộ editContent khi message thay đổi
   React.useEffect(() => {
@@ -318,41 +334,10 @@ export function MessageItem({
               )}
               <MessageContent
                 content={message.content}
-                citations={message.citations}
-                onSelectCitation={onSelectCitation}
+                citations={messageCitations}
+                onSelectCitation={handleSelectMessageCitation}
                 isLawyer={isLawyer}
               />
-
-              {/* Citations section if provided (luật sư; user thường bấm [Rn]) */}
-              {isLawyer && message.citations && message.citations.length > 0 && (
-                <div className="border-border/60 mt-4 border-t pt-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <div className="text-foreground flex items-center gap-1.5 text-xs font-semibold">
-                      <Scale className="text-primary size-3.5" />
-                      <span>Căn cứ pháp lý viện dẫn</span>
-                      <Badge
-                        variant="secondary"
-                        className="h-4 px-1.5 py-0 text-[10px] font-normal"
-                      >
-                        {message.citations.length}
-                      </Badge>
-                    </div>
-                    <span className="text-muted-foreground text-[10px]">
-                      Bấm vào để xem toàn văn trích đoạn
-                    </span>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {message.citations.map((citation) => (
-                      <CitationCard
-                        key={citation.id || `cit-${citation.index}`}
-                        citation={citation}
-                        onSelect={onSelectCitation}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -375,6 +360,31 @@ export function MessageItem({
                 <Copy className="size-3" />
               )}
             </Button>
+
+            {!isUser && messageCitations.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="text-primary hover:bg-primary/10 hover:text-primary h-6 gap-1 px-2 text-[11px] font-medium"
+                onClick={() => {
+                  const first = messageCitations[0]
+                  if (first) {
+                    handleSelectMessageCitation(first)
+                  }
+                }}
+                title="Mở danh sách căn cứ pháp lý viện dẫn"
+              >
+                <Scale className="size-3" />
+                <span>Căn cứ pháp lý</span>
+                <Badge
+                  variant="secondary"
+                  className="bg-primary/10 text-primary h-4 px-1 py-0 text-[10px] font-semibold"
+                >
+                  {messageCitations.length}
+                </Badge>
+              </Button>
+            )}
 
             {isUser && (onEditInPlace || onEditMessage) && (
               <Button

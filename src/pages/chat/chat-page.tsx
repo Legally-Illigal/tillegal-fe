@@ -63,6 +63,7 @@ export function ChatPage() {
     isLoading,
     isLawyer,
     selectedCitation,
+    selectedMessageCitations,
     isCitationDrawerOpen,
     setIsCitationDrawerOpen,
     selectCitation,
@@ -376,6 +377,8 @@ export function ChatPage() {
       {/* Citation Slide-over Drawer */}
       <CitationDrawer
         citation={selectedCitation}
+        citations={selectedMessageCitations}
+        onSelectCitation={selectCitation}
         open={isCitationDrawerOpen}
         onOpenChange={setIsCitationDrawerOpen}
       />
