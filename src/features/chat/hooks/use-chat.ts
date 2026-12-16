@@ -66,9 +66,10 @@ export interface UseChatReturn {
   isLawyer: boolean
   workflowMode: 'single_agent' | 'multi_agent'
   selectedCitation: CitationItem | null
+  selectedMessageCitations: CitationItem[]
   isCitationDrawerOpen: boolean
   setIsCitationDrawerOpen: (open: boolean) => void
-  selectCitation: (citation: CitationItem) => void
+  selectCitation: (citation: CitationItem, messageCitations?: CitationItem[]) => void
   sendMessage: (content: string) => Promise<void>
   /** Trạng thái luồng SSE hiện tại (null khi không streaming) */
   streaming: StreamingState | null
@@ -304,6 +305,9 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
   const [selectedCitation, setSelectedCitation] = React.useState<CitationItem | null>(
     null,
   )
+  const [selectedMessageCitations, setSelectedMessageCitations] = React.useState<
+    CitationItem[]
+  >([])
   const [isCitationDrawerOpen, setIsCitationDrawerOpen] = React.useState(false)
 
   // Đồng bộ danh sách hội thoại từ máy chủ khi user thay đổi hoặc khởi tạo
@@ -500,10 +504,23 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     }
   }, [activeConversationId, hasProcessingAttachment, loadAttachments])
 
-  const selectCitation = React.useCallback((citation: CitationItem) => {
-    setSelectedCitation(citation)
-    setIsCitationDrawerOpen(true)
-  }, [])
+  const selectCitation = React.useCallback(
+    (citation: CitationItem, messageCitations?: CitationItem[]) => {
+      setSelectedCitation(citation)
+      setSelectedMessageCitations((prev) => {
+        if (messageCitations && messageCitations.length > 0) {
+          return messageCitations
+        }
+        // Nếu đang chuyển đổi qua lại giữa các trích dẫn đã có trong drawer hiện tại thì giữ nguyên danh sách
+        if (prev.some((item) => item.index === citation.index)) {
+          return prev
+        }
+        return [citation]
+      })
+      setIsCitationDrawerOpen(true)
+    },
+    [],
+  )
 
   const selectConversation = React.useCallback(
     async (id: string) => {
@@ -1616,6 +1633,7 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     isLawyer,
     workflowMode,
     selectedCitation,
+    selectedMessageCitations,
     isCitationDrawerOpen,
     setIsCitationDrawerOpen,
     selectCitation,

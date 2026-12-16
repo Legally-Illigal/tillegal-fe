@@ -1,33 +1,10 @@
 import * as React from 'react'
 import { CitationBadge, type CitationItem } from '@/features/citation'
-
-// Các nhãn mục chuẩn trong content từ AI service (có thể bọc ** hoặc # tùy model).
-const SECTION_LABELS =
-  /^(\*\*|#\s*)?(Câu trả lời|Nguồn tham khảo|Kết quả kiểm chứng|Giới hạn|Lưu ý)(\*\*|:)?\s*$/i
-
-/**
- * Người dùng thường chỉ cần câu trả lời + marker [Rn]: bỏ nhãn "Câu trả lời"
- * và toàn bộ phần kiểm chứng/giới hạn sau câu trả lời. Luật sư giữ đầy đủ.
- */
-function stripAnswerOnlySections(content: string): string {
-  const kept: string[] = []
-  let inAnswer = false
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim()
-    const label = SECTION_LABELS.exec(trimmed)?.[2]?.toLowerCase()
-    if (label === 'câu trả lời') {
-      inAnswer = true
-      continue
-    }
-    if (label && label !== 'nguồn tham khảo') {
-      inAnswer = false
-      continue
-    }
-    if (label === 'nguồn tham khảo') continue
-    if (inAnswer) kept.push(line)
-  }
-  return kept.join('\n').trim() || content
-}
+import {
+  AI_SECTION_LABELS,
+  mergeMessageCitations,
+  prepareMessageDisplayContent,
+} from '../utils/citation-helpers'
 
 export interface MessageContentProps {
   content: string
@@ -119,7 +96,15 @@ export function MessageContent({
   onSelectCitation,
   isLawyer = false,
 }: MessageContentProps) {
-  const lines = (isLawyer ? content : stripAnswerOnlySections(content)).split('\n')
+  const { cleanedContent } = React.useMemo(
+    () => prepareMessageDisplayContent(content, isLawyer),
+    [content, isLawyer],
+  )
+  const resolvedCitations = React.useMemo(
+    () => mergeMessageCitations(citations, content),
+    [citations, content],
+  )
+  const lines = cleanedContent.split('\n')
 
   return (
     <div className="text-foreground/90 space-y-2 font-sans text-xs leading-relaxed break-words sm:text-sm">
@@ -133,11 +118,7 @@ export function MessageContent({
         }
 
         // Nhãn mục chuẩn từ AI service: render thành heading nhỏ gọn.
-        if (SECTION_LABELS.test(trimmed)) {
-          // Mục "Nguồn tham khảo" trùng lặp với thẻ trích dẫn bên dưới -> ẩn đi.
-          if (trimmed.replace(/\*|#|:/g, '').trim() === 'Nguồn tham khảo') {
-            return null
-          }
+        if (AI_SECTION_LABELS.test(trimmed)) {
           return (
             <div
               key={lineKey}
@@ -158,7 +139,7 @@ export function MessageContent({
             >
               {renderInlineContent(
                 trimmed.slice(4),
-                citations,
+                resolvedCitations,
                 onSelectCitation,
                 lineKey,
               )}
@@ -175,7 +156,7 @@ export function MessageContent({
             >
               {renderInlineContent(
                 trimmed.slice(3),
-                citations,
+                resolvedCitations,
                 onSelectCitation,
                 lineKey,
               )}
@@ -192,7 +173,7 @@ export function MessageContent({
             >
               {renderInlineContent(
                 trimmed.slice(2),
-                citations,
+                resolvedCitations,
                 onSelectCitation,
                 lineKey,
               )}
@@ -211,7 +192,7 @@ export function MessageContent({
               <div className="flex-1">
                 {renderInlineContent(
                   trimmed.slice(1).trim(),
-                  citations,
+                  resolvedCitations,
                   onSelectCitation,
                   lineKey,
                 )}
@@ -228,7 +209,7 @@ export function MessageContent({
               <div className="flex-1">
                 {renderInlineContent(
                   trimmed.slice(2),
-                  citations,
+                  resolvedCitations,
                   onSelectCitation,
                   lineKey,
                 )}
@@ -248,7 +229,7 @@ export function MessageContent({
                 {num}.
               </span>
               <div className="flex-1">
-                {renderInlineContent(rest, citations, onSelectCitation, lineKey)}
+                {renderInlineContent(rest, resolvedCitations, onSelectCitation, lineKey)}
               </div>
             </div>
           )
@@ -257,7 +238,7 @@ export function MessageContent({
         // Đoạn văn thông thường
         return (
           <p key={lineKey}>
-            {renderInlineContent(line, citations, onSelectCitation, lineKey)}
+            {renderInlineContent(line, resolvedCitations, onSelectCitation, lineKey)}
           </p>
         )
       })}
