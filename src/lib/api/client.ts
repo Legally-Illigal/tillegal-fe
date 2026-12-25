@@ -334,8 +334,21 @@ function postStream<TEvent = StreamEvent>(
     }
   }
 
+  // Chẩn đoán độ trễ luồng (chỉ dev): in mốc thời gian fetch → headers →
+  // event đầu tiên → kết thúc ra console để đối chiếu với log BE/AI service.
+  const logStreamTiming = (message: string): void => {
+    if (env.isDev) {
+      console.log(`[stream-timing] ${endpoint} ${message}`)
+    }
+  }
+
   const done = (async () => {
+    const startedAt = performance.now()
+    const elapsedMs = (): number => Math.round(performance.now() - startedAt)
+    let eventCount = 0
+    let loggedFirstEvent = false
     try {
+      logStreamTiming(`— bắt đầu`)
       const response = await fetch(buildUrl(endpoint, params), {
         credentials: 'include',
         ...customConfig,
@@ -347,6 +360,7 @@ function postStream<TEvent = StreamEvent>(
         }),
         signal: controller.signal,
       })
+      logStreamTiming(`— headers sau ${elapsedMs()}ms (HTTP ${response.status})`)
 
       if (response.status === 401 && !options.silent401) {
         handleUnauthorized()
@@ -369,25 +383,35 @@ function postStream<TEvent = StreamEvent>(
         const { done: finished, value } = await reader.read()
         if (finished) break
         for (const frame of parser.push(decoder.decode(value, { stream: true }))) {
+          eventCount++
+          if (!loggedFirstEvent) {
+            loggedFirstEvent = true
+            logStreamTiming(`— event đầu tiên "${frame.event}" sau ${elapsedMs()}ms`)
+          }
           onEvent?.(frame as StreamEvent as TEvent)
         }
       }
 
       // Xả nốt phần decode và frame chưa kết thúc (không có dòng trống cuối)
       for (const frame of parser.push(decoder.decode())) {
+        eventCount++
         onEvent?.(frame as StreamEvent as TEvent)
       }
       for (const frame of parser.flush()) {
+        eventCount++
         onEvent?.(frame as StreamEvent as TEvent)
       }
+      logStreamTiming(`— kết thúc sau ${elapsedMs()}ms, ${eventCount} events`)
     } catch (error) {
       if (isAbortError(error)) {
         throw new ApiError('Đã dừng', 499)
       }
       if (error instanceof ApiError) {
+        logStreamTiming(`— lỗi sau ${elapsedMs()}ms: ${error.message}`)
         throw error
       }
       const err = error as Error
+      logStreamTiming(`— lỗi mạng sau ${elapsedMs()}ms: ${err.message}`)
       throw new ApiError(err.message || 'Lỗi kết nối máy chủ', 500)
     }
   })()
