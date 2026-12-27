@@ -1,18 +1,6 @@
-import {
-  Check,
-  FolderOpen,
-  Home,
-  Loader2,
-  MessageSquare,
-  Pencil,
-  Plus,
-  Scale,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { Check, Home, MessageSquare, Pencil, Plus, Scale, Trash2, X } from 'lucide-react'
 import * as React from 'react'
 import { Link } from 'react-router-dom'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -34,9 +22,6 @@ export interface ChatSidebarProps {
   onNewChat: () => void
   onDelete: (id: string) => void
   onRename?: (id: string, newTitle: string) => void | Promise<void>
-  onOpenAttachments?: () => void
-  attachmentsCount?: number
-  isUploadingAttachment?: boolean
   className?: string
 }
 
@@ -47,9 +32,6 @@ export function ChatSidebar({
   onNewChat,
   onDelete,
   onRename,
-  onOpenAttachments,
-  attachmentsCount = 0,
-  isUploadingAttachment = false,
   className,
 }: ChatSidebarProps) {
   const [editingId, setEditingId] = React.useState<string | null>(null)
@@ -137,33 +119,6 @@ export function ChatSidebar({
           <Plus className="size-4" />
           <span>Cuộc trò chuyện mới</span>
         </Button>
-
-        {onOpenAttachments && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onOpenAttachments}
-            className="mt-2 w-full justify-between text-xs font-medium"
-            size="sm"
-          >
-            <span className="flex items-center gap-2">
-              {isUploadingAttachment ? (
-                <Loader2 className="text-primary size-4 animate-spin" />
-              ) : (
-                <FolderOpen className="text-primary size-4" />
-              )}
-              <span>Quản lý tài liệu</span>
-            </span>
-            {attachmentsCount > 0 && (
-              <Badge
-                variant="secondary"
-                className="bg-primary/10 text-primary px-1.5 py-0 text-[10px]"
-              >
-                {attachmentsCount}
-              </Badge>
-            )}
-          </Button>
-        )}
       </div>
 
       {/* Conversation List */}

@@ -1,11 +1,10 @@
-import { apiClient, type BlobResponse, type StreamHandle } from '@/lib/api/client'
+import { apiClient, type StreamHandle } from '@/lib/api/client'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 import { ApiError } from '@/lib/api/types'
 import type { CitationItem } from '@/features/citation'
 import type {
   AskQuestionResponse,
   Conversation,
-  ConversationAttachment,
   ConversationMessage,
   CreateConversationRequest,
   ForkConversationRequest,
@@ -40,58 +39,6 @@ export function normalizeConversation(raw: unknown): Conversation {
         ? String(c.updatedAt)
         : c.updated_at != null
           ? String(c.updated_at)
-          : null,
-  }
-}
-
-/**
- * Chuẩn hóa đối tượng tài liệu đính kèm từ API về đúng định dạng ConversationAttachment
- */
-export function normalizeAttachment(raw: unknown): ConversationAttachment {
-  const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const rawUserId = a.userId ?? a.user_id
-
-  return {
-    id: String(a.id ?? ''),
-    conversationId: String(a.conversationId ?? a.conversation_id ?? ''),
-    userId: rawUserId != null ? String(rawUserId).toLowerCase() : '',
-    fileName:
-      a.fileName != null
-        ? String(a.fileName)
-        : a.file_name != null
-          ? String(a.file_name)
-          : null,
-    fileSize: Number(a.fileSize ?? a.file_size ?? 0),
-    contentType:
-      a.contentType != null
-        ? String(a.contentType)
-        : a.content_type != null
-          ? String(a.content_type)
-          : null,
-    processingStatus:
-      a.processingStatus != null
-        ? String(a.processingStatus)
-        : a.processing_status != null
-          ? String(a.processing_status)
-          : null,
-    tokenCount:
-      a.tokenCount != null
-        ? Number(a.tokenCount)
-        : a.token_count != null
-          ? Number(a.token_count)
-          : null,
-    fileHash:
-      a.fileHash != null
-        ? String(a.fileHash)
-        : a.file_hash != null
-          ? String(a.file_hash)
-          : null,
-    createdAt: String(a.createdAt ?? a.created_at ?? new Date().toISOString()),
-    updatedAt:
-      a.updatedAt != null
-        ? String(a.updatedAt)
-        : a.updated_at != null
-          ? String(a.updated_at)
           : null,
   }
 }
@@ -863,100 +810,6 @@ export const chatApi = {
   async deleteMessage(conversationId: string, messageId: string): Promise<void> {
     await apiClient.delete(
       API_ENDPOINTS.conversations.messageDetail(conversationId, messageId),
-    )
-  },
-
-  /**
-   * Lấy danh sách tài liệu đính kèm của một cuộc hội thoại
-   */
-  async getAttachments(
-    conversationId: string,
-    userId?: string | null,
-  ): Promise<ConversationAttachment[]> {
-    const normalizedUserId = userId ? String(userId).toLowerCase() : null
-    const response = await apiClient.get<ConversationAttachment[]>(
-      API_ENDPOINTS.conversations.attachments(conversationId),
-    )
-    if (!Array.isArray(response)) return []
-    const list = response.map(normalizeAttachment).filter((item) => Boolean(item.id))
-
-    // SECURITY CHECK: Xác thực tài liệu trả về phải thuộc về user đang đăng nhập
-    if (normalizedUserId && list.length > 0) {
-      const foreign = list.filter(
-        (a) => a.userId && a.userId.toLowerCase() !== normalizedUserId,
-      )
-      if (foreign.length > 0) {
-        console.error(
-          `[SECURITY] Session mismatch on attachments! Expected "${normalizedUserId}" but found "${foreign[0]?.userId}".`,
-        )
-        window.dispatchEvent(
-          new CustomEvent('auth:session-mismatch', {
-            detail: {
-              expectedUserId: normalizedUserId,
-              foundUserId: foreign[0]?.userId,
-            },
-          }),
-        )
-        throw new ApiError(
-          'Phát hiện phiên đăng nhập không trùng khớp trên trình duyệt. Vui lòng đăng nhập lại.',
-          401,
-        )
-      }
-    }
-
-    return list
-  },
-
-  /**
-   * Lấy thông tin chi tiết một tài liệu đính kèm
-   */
-  async getAttachment(
-    conversationId: string,
-    attachmentId: string,
-  ): Promise<ConversationAttachment> {
-    const response = await apiClient.get<ConversationAttachment>(
-      API_ENDPOINTS.conversations.attachmentDetail(conversationId, attachmentId),
-    )
-    return normalizeAttachment(response)
-  },
-
-  /**
-   * Tải một tài liệu đính kèm lên cuộc hội thoại (multipart/form-data)
-   */
-  async uploadAttachment(
-    conversationId: string,
-    file: File,
-    onUploadProgress?: (percent: number) => void,
-  ): Promise<ConversationAttachment> {
-    const formData = new FormData()
-    formData.append('file', file)
-
-    const response = await apiClient.postForm<ConversationAttachment>(
-      API_ENDPOINTS.conversations.attachments(conversationId),
-      formData,
-      onUploadProgress ? { onUploadProgress } : undefined,
-    )
-    return normalizeAttachment(response)
-  },
-
-  /**
-   * Xóa một tài liệu đính kèm khỏi cuộc hội thoại
-   */
-  async deleteAttachment(conversationId: string, attachmentId: string): Promise<void> {
-    await apiClient.delete(
-      API_ENDPOINTS.conversations.attachmentDetail(conversationId, attachmentId),
-    )
-  },
-
-  /**
-   * Tải xuống nội dung nhị phân của tài liệu đính kèm
-   */
-  async downloadAttachment(
-    conversationId: string,
-    attachmentId: string,
-  ): Promise<BlobResponse> {
-    return apiClient.getBlob(
-      API_ENDPOINTS.conversations.attachmentDownload(conversationId, attachmentId),
     )
   },
 

@@ -22,11 +22,6 @@ export const API_ENDPOINTS = {
     messagesStream: (id: string) => `/conversations/${id}/messages/stream`,
     messageDetail: (conversationId: string, messageId: string) =>
       `/conversations/${conversationId}/messages/${messageId}`,
-    attachments: (id: string) => `/conversations/${id}/attachments`,
-    attachmentDetail: (id: string, attachmentId: string) =>
-      `/conversations/${id}/attachments/${attachmentId}`,
-    attachmentDownload: (id: string, attachmentId: string) =>
-      `/conversations/${id}/attachments/${attachmentId}/download`,
   },
   citations: {
     verify: '/citations/verify',

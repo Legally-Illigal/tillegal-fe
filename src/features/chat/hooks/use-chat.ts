@@ -13,16 +13,9 @@ import {
 } from '../api/chat-api'
 import type { ChatStreamDone } from '../api/chat-api'
 import type {
-  AttachmentUploadTask,
   Conversation,
-  ConversationAttachment,
   ConversationMessage,
 } from '../types/chat.types'
-import {
-  formatAttachmentErrorMessage,
-  getAttachmentStatusMeta,
-  validateAttachmentFile,
-} from '../utils/attachment-helpers'
 import { isLawyerUser } from '../utils/workflow-helpers'
 import { buildMessageThread } from '../utils/message-tree'
 
@@ -55,12 +48,6 @@ export interface UseChatReturn {
   activeConversationId: string | null
   activeConversation: Conversation | undefined
   messages: ConversationMessage[]
-  attachments: ConversationAttachment[]
-  isAttachmentsLoading: boolean
-  uploadTasks: AttachmentUploadTask[]
-  isUploadingAttachment: boolean
-  deletingAttachmentIds: string[]
-  downloadingAttachmentId: string | null
   isLoading: boolean
   error: string | null
   isLawyer: boolean
@@ -93,15 +80,6 @@ export interface UseChatReturn {
     newPrompt?: string | null,
     newTitle?: string | null,
   ) => Promise<void>
-  uploadAttachments: (files: FileList | File[]) => Promise<void>
-  refreshAttachments: () => Promise<void>
-  refreshAttachmentDetail: (
-    attachmentId: string,
-  ) => Promise<ConversationAttachment | null>
-  deleteAttachment: (attachmentId: string) => Promise<void>
-  downloadAttachment: (attachment: ConversationAttachment) => Promise<void>
-  dismissUploadTask: (tempId: string) => void
-  clearFailedUploadTasks: () => void
 }
 
 /**
@@ -254,13 +232,6 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     initialConversationId ?? null,
   )
   const [messages, setMessages] = React.useState<ConversationMessage[]>([])
-  const [attachments, setAttachments] = React.useState<ConversationAttachment[]>([])
-  const [isAttachmentsLoading, setIsAttachmentsLoading] = React.useState(false)
-  const [uploadTasks, setUploadTasks] = React.useState<AttachmentUploadTask[]>([])
-  const [deletingAttachmentIds, setDeletingAttachmentIds] = React.useState<string[]>([])
-  const [downloadingAttachmentId, setDownloadingAttachmentId] = React.useState<
-    string | null
-  >(null)
   const [isLoading, setIsLoading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
@@ -315,8 +286,6 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     rawMessagesRef.current = []
     activeBranchMapRef.current = {}
     setMessages([])
-    setAttachments([])
-    setUploadTasks([])
     setThinkingByMessageId(loadStoredThinking(userId))
     branchOrderMapRef.current = loadStoredBranchOrder(userId)
     replacedMessageIdsRef.current = loadStoredReplacedIds(userId)
@@ -347,8 +316,6 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
       rawMessagesRef.current = []
       activeBranchMapRef.current = {}
       setMessages([])
-      setAttachments([])
-      setUploadTasks([])
       setConversations([])
     }
 
@@ -437,69 +404,6 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     }
   }, [activeConversationId, userId])
 
-  const loadAttachments = React.useCallback(
-    async (convId: string, silent = false) => {
-      if (!silent) {
-        setIsAttachmentsLoading(true)
-      }
-      try {
-        const list = await chatApi.getAttachments(convId, userId)
-        if (activeConversationIdRef.current === convId) {
-          setAttachments(list)
-        }
-      } catch (err) {
-        if (!silent && activeConversationIdRef.current === convId) {
-          const msg = (err as Error).message || 'Không thể tải danh sách tài liệu'
-          toast.error(msg)
-        }
-      } finally {
-        if (!silent && activeConversationIdRef.current === convId) {
-          setIsAttachmentsLoading(false)
-        }
-      }
-    },
-    [userId],
-  )
-
-  // Tải danh sách tài liệu đính kèm khi đổi hội thoại
-  React.useEffect(() => {
-    if (!activeConversationId) {
-      setAttachments([])
-      setIsAttachmentsLoading(false)
-      return
-    }
-
-    void loadAttachments(activeConversationId)
-  }, [activeConversationId, loadAttachments])
-
-  // Tự động cập nhật trạng thái khi có tài liệu đang được hệ thống xử lý/lập chỉ mục
-  const hasProcessingAttachment = React.useMemo(
-    () =>
-      attachments.some(
-        (item) => getAttachmentStatusMeta(item.processingStatus).isProcessing,
-      ),
-    [attachments],
-  )
-
-  React.useEffect(() => {
-    if (!activeConversationId || !hasProcessingAttachment) return
-
-    let pollCount = 0
-    const maxPolls = 30
-    const timer = window.setInterval(() => {
-      pollCount += 1
-      if (pollCount > maxPolls) {
-        window.clearInterval(timer)
-        return
-      }
-      void loadAttachments(activeConversationId, true)
-    }, 4000)
-
-    return () => {
-      window.clearInterval(timer)
-    }
-  }, [activeConversationId, hasProcessingAttachment, loadAttachments])
-
   const selectCitation = React.useCallback((citation: CitationItem) => {
     setSelectedCitation(citation)
     setIsCitationDrawerOpen(true)
@@ -529,8 +433,6 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     rawMessagesRef.current = []
     activeBranchMapRef.current = {}
     setMessages([])
-    setAttachments([])
-    setUploadTasks([])
     setError(null)
     setStreaming(null)
     setCompletedThinking(null)
@@ -1410,207 +1312,11 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     [sendMessageInternal],
   )
 
-  const refreshAttachments = React.useCallback(async () => {
-    if (!activeConversationId) return
-    await loadAttachments(activeConversationId)
-  }, [activeConversationId, loadAttachments])
-
-  const refreshAttachmentDetail = React.useCallback(
-    async (attachmentId: string): Promise<ConversationAttachment | null> => {
-      const convId = activeConversationIdRef.current
-      if (!convId) return null
-
-      try {
-        const updated = await chatApi.getAttachment(convId, attachmentId)
-        if (activeConversationIdRef.current === convId) {
-          setAttachments((prev) =>
-            prev.map((item) => (item.id === attachmentId ? updated : item)),
-          )
-        }
-        return updated
-      } catch (err) {
-        const msg = (err as Error).message || 'Không thể tải thông tin tài liệu'
-        toast.error(msg)
-        return null
-      }
-    },
-    [],
-  )
-
-  const dismissUploadTask = React.useCallback((tempId: string) => {
-    setUploadTasks((prev) => prev.filter((task) => task.tempId !== tempId))
-  }, [])
-
-  const clearFailedUploadTasks = React.useCallback(() => {
-    setUploadTasks((prev) => prev.filter((task) => task.status !== 'error'))
-  }, [])
-
-  const uploadAttachments = React.useCallback(
-    async (filesInput: FileList | File[]) => {
-      const files = Array.from(filesInput)
-      if (files.length === 0) return
-
-      const validFiles: File[] = []
-      for (const file of files) {
-        const check = validateAttachmentFile(file)
-        if (!check.valid) {
-          toast.error(check.error || `Tệp "${file.name}" không hợp lệ`)
-        } else {
-          validFiles.push(file)
-        }
-      }
-
-      if (validFiles.length === 0) return
-
-      let convId = activeConversationIdRef.current
-      if (!convId) {
-        try {
-          const firstFileName = validFiles[0]?.name || 'Mới'
-          const firstTitle = `Tài liệu: ${firstFileName}`
-            .replace(/\s+/g, ' ')
-            .slice(0, 200)
-            .trim()
-            .replace(/\s+/g, ' ')
-            .slice(0, 200)
-            .trim()
-          const newConv = await chatApi.createConversation(
-            {
-              title: firstTitle,
-            },
-            userId,
-          )
-          convId = newConv.id
-          skipFetchForConvIdRef.current = convId
-          activeConversationIdRef.current = convId
-          setActiveConversationId(convId)
-          setConversations((prev) => [
-            newConv,
-            ...(Array.isArray(prev) ? prev.filter((c) => c.id !== newConv.id) : []),
-          ])
-        } catch (err) {
-          const msg =
-            (err as Error).message || 'Không thể khởi tạo cuộc trò chuyện để tải tài liệu'
-          toast.error(msg)
-          return
-        }
-      }
-
-      const queuedTasks = validFiles.map((file, idx) => ({
-        file,
-        tempId: `upload-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-      }))
-
-      setUploadTasks((prev) => [
-        ...prev,
-        ...queuedTasks.map(({ file, tempId }) => ({
-          tempId,
-          fileName: file.name,
-          fileSize: file.size,
-          progress: 0,
-          status: 'uploading' as const,
-        })),
-      ])
-
-      for (const { file, tempId } of queuedTasks) {
-        try {
-          const uploaded = await chatApi.uploadAttachment(convId, file, (percent) => {
-            setUploadTasks((prev) =>
-              prev.map((task) =>
-                task.tempId === tempId ? { ...task, progress: percent } : task,
-              ),
-            )
-          })
-
-          setUploadTasks((prev) => prev.filter((task) => task.tempId !== tempId))
-          if (activeConversationIdRef.current === convId) {
-            setAttachments((prev) => [
-              uploaded,
-              ...prev.filter((item) => item.id !== uploaded.id),
-            ])
-          }
-          toast.success(`Đã tải lên "${uploaded.fileName || file.name}"`)
-        } catch (err) {
-          const errorMsg = formatAttachmentErrorMessage(err, file.name)
-          setUploadTasks((prev) =>
-            prev.map((task) =>
-              task.tempId === tempId
-                ? { ...task, status: 'error', error: errorMsg }
-                : task,
-            ),
-          )
-          toast.error(errorMsg)
-        }
-      }
-    },
-    [userId],
-  )
-
-  const deleteAttachment = React.useCallback(async (attachmentId: string) => {
-    const convId = activeConversationIdRef.current
-    if (!convId) return
-
-    setDeletingAttachmentIds((prev) =>
-      prev.includes(attachmentId) ? prev : [...prev, attachmentId],
-    )
-
-    try {
-      await chatApi.deleteAttachment(convId, attachmentId)
-      if (activeConversationIdRef.current === convId) {
-        setAttachments((prev) => prev.filter((item) => item.id !== attachmentId))
-      }
-      toast.success('Đã xóa tài liệu đính kèm')
-    } catch (err) {
-      const msg = (err as Error).message || 'Không thể xóa tài liệu đính kèm'
-      toast.error(msg)
-    } finally {
-      setDeletingAttachmentIds((prev) => prev.filter((id) => id !== attachmentId))
-    }
-  }, [])
-
-  const downloadAttachment = React.useCallback(
-    async (attachment: ConversationAttachment) => {
-      const convId = activeConversationIdRef.current || attachment.conversationId
-      if (!convId) return
-
-      setDownloadingAttachmentId(attachment.id)
-      try {
-        const { blob, fileName } = await chatApi.downloadAttachment(convId, attachment.id)
-        const downloadName =
-          fileName || attachment.fileName || `tai-lieu-${attachment.id}`
-        const objectUrl = URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.href = objectUrl
-        link.download = downloadName
-        document.body.appendChild(link)
-        link.click()
-        link.remove()
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-      } catch (err) {
-        const msg = (err as Error).message || 'Không thể tải xuống tài liệu'
-        toast.error(msg)
-      } finally {
-        setDownloadingAttachmentId((prev) => (prev === attachment.id ? null : prev))
-      }
-    },
-    [],
-  )
-
-  const isUploadingAttachment = React.useMemo(
-    () => uploadTasks.some((task) => task.status === 'uploading'),
-    [uploadTasks],
-  )
-
   return {
     conversations,
     activeConversationId,
     activeConversation,
     messages,
-    attachments,
-    isAttachmentsLoading,
-    uploadTasks,
-    isUploadingAttachment,
-    deletingAttachmentIds,
-    downloadingAttachmentId,
     isLoading,
     error,
     isLawyer,
@@ -1634,12 +1340,5 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
     deleteMessage,
     switchMessageBranch,
     forkConversation,
-    uploadAttachments,
-    refreshAttachments,
-    refreshAttachmentDetail,
-    deleteAttachment,
-    downloadAttachment,
-    dismissUploadTask,
-    clearFailedUploadTasks,
   }
 }

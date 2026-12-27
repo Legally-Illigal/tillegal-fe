@@ -39,44 +39,47 @@ export interface MessageListProps {
 
 const DEFAULT_SUGGESTIONS = [
   {
-    tag: 'Đất đai & Nhà ở',
-    query: 'Thủ tục cấp đổi sổ đỏ và điều kiện thừa kế đất đai theo Luật Đất đai 2024?',
-  },
-  {
-    tag: 'Lao động & Việc làm',
-    query: 'Doanh nghiệp sa thải nhân viên không báo trước cần bồi thường những gì?',
-  },
-  {
-    tag: 'Doanh nghiệp & Hợp đồng',
+    tag: 'Nhãn hiệu & Sở hữu công nghiệp',
     query:
-      'Thủ tục thay đổi người đại diện theo pháp luật của công ty TNHH một thành viên?',
+      'Thủ tục đăng ký nhãn hiệu cho sản phẩm của doanh nghiệp theo Luật Sở hữu trí tuệ?',
   },
   {
-    tag: 'Giao thông & Vi phạm',
-    query: 'Mức phạt vi phạm nồng độ cồn khi điều khiển xe máy theo quy định mới nhất?',
+    tag: 'Quyền tác giả & Tác phẩm',
+    query:
+      'Quyền tác giả được bảo hộ như thế nào và thời hạn bảo hộ theo quy định hiện hành?',
+  },
+  {
+    tag: 'Sáng chế & Kiểu dáng',
+    query:
+      'Điều kiện bảo hộ sáng chế và thủ tục nộp đơn đăng ký sáng chế tại Cục Sở hữu trí tuệ?',
+  },
+  {
+    tag: 'Xâm phạm & Xử phạt',
+    query:
+      'Mức xử phạt hành chính đối với hành vi xâm phạm quyền sở hữu trí tuệ là bao nhiêu?',
   },
 ]
 
 const LAWYER_SUGGESTIONS = [
   {
-    tag: 'Tranh tụng & Hợp đồng',
+    tag: 'Tranh chấp Nhãn hiệu',
     query:
-      'Chiến lược phản biện & luận cứ tranh tụng trong vụ án tranh chấp hợp đồng kinh doanh thương mại?',
+      'Chiến lược giải quyết tranh chấp xâm phạm quyền nhãn hiệu và căn cứ xác định mức bồi thường thiệt hại?',
   },
   {
-    tag: 'Đất đai & Bất động sản',
+    tag: 'Bảo hộ Quốc tế (PCT/Madrid)',
     query:
-      'Thẩm định điều kiện giao dịch và rủi ro pháp lý chuyển nhượng dự án bất động sản có tranh chấp?',
+      'Chiến lược đăng ký bảo hộ sáng chế và nhãn hiệu quốc tế theo Hiệp định PCT và Madrid cho doanh nghiệp Việt Nam?',
   },
   {
-    tag: 'M&A & Doanh nghiệp',
+    tag: 'Chuyển giao & Cấp phép',
     query:
-      'Thẩm định pháp lý rủi ro nghĩa vụ thuế và tài sản vô hình khi mua bán sáp nhập doanh nghiệp?',
+      'Thẩm định rủi ro pháp lý của hợp đồng chuyển giao quyền sử dụng sáng chế và biện pháp bảo đảm quyền lợi bên cấp phép?',
   },
   {
-    tag: 'Hình sự & Tố tụng',
+    tag: 'Hàng giả & Trách nhiệm hình sự',
     query:
-      'Đánh giá cấu thành tội phạm, chứng cứ buộc tội và các tình tiết giảm nhẹ trách nhiệm hình sự?',
+      'Đánh giá cấu thành tội phạm sản xuất, buôn bán hàng giả nhãn hiệu chế tác và chứng cứ khởi kiện vụ án hình sự?',
   },
 ]
 

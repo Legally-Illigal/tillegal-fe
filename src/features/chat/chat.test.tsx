@@ -6,11 +6,9 @@ import { apiClient } from '@/lib/api/client'
 import { ApiError } from '@/lib/api/types'
 import {
   chatApi,
-  normalizeAttachment,
   normalizeConversation,
   normalizeMessage,
 } from './api/chat-api'
-import { AttachmentDrawer } from './components/attachment-drawer'
 import { ChatCheckpoints } from './components/chat-checkpoints'
 import { ChatInput } from './components/chat-input'
 import { ChatSidebar } from './components/chat-sidebar'
@@ -19,18 +17,7 @@ import { MessageItem } from './components/message-item'
 import { MessageList } from './components/message-list'
 import { ThinkingPanel } from './components/thinking-panel'
 import { deduplicateMessages } from './hooks/use-chat'
-import type {
-  Conversation,
-  ConversationAttachment,
-  ConversationMessage,
-} from './types/chat.types'
-import {
-  formatAttachmentErrorMessage,
-  formatFileSize,
-  getAttachmentStatusMeta,
-  MAX_ATTACHMENT_SIZE_BYTES,
-  validateAttachmentFile,
-} from './utils/attachment-helpers'
+import type { Conversation, ConversationMessage } from './types/chat.types'
 import {
   isLawyerRole,
   isLawyerUser,
@@ -172,28 +159,6 @@ describe('Chat Feature', () => {
       await expect(
         chatApi.createConversation({ title: 'Test' }, activeUserId),
       ).rejects.toThrow(ApiError)
-      expect(mismatchSpy).toHaveBeenCalledTimes(1)
-
-      window.removeEventListener('auth:session-mismatch', mismatchSpy)
-    })
-
-    it('throws ApiError and fires auth:session-mismatch when getAttachments returns attachments of another user', async () => {
-      const activeUserId = 'user-a'
-      const foreignUserId = 'user-b'
-
-      const mismatchSpy = vi.fn()
-      window.addEventListener('auth:session-mismatch', mismatchSpy)
-
-      vi.spyOn(apiClient, 'get').mockResolvedValueOnce([
-        {
-          id: 'att-foreign',
-          conversationId: 'c1',
-          userId: foreignUserId,
-          fileName: 'tai-lieu-bi-mat.pdf',
-        },
-      ])
-
-      await expect(chatApi.getAttachments('c1', activeUserId)).rejects.toThrow(ApiError)
       expect(mismatchSpy).toHaveBeenCalledTimes(1)
 
       window.removeEventListener('auth:session-mismatch', mismatchSpy)
@@ -646,6 +611,71 @@ describe('Chat Feature', () => {
       fireEvent.click(badge)
       expect(handleSelect).toHaveBeenCalledWith(citations[0])
     })
+
+    it('hides the raw Nguồn tham khảo block for regular users and enriches badges from it', () => {
+      const text = [
+        'Câu trả lời',
+        'Hành vi xâm phạm quyền đối với sáng chế bị xử phạt hành chính.[1] Mức phạt đối với hành vi kinh doanh hàng hóa vi phạm quy định tại.[2]',
+        '',
+        'Nguồn tham khảo',
+        '[1] Luật 50/2005/QH11 của Quốc hội',
+        'Điều 126; Khoản 1',
+        'URL: https://vbpl.vn/van-ban/chi-tiet/16748',
+        '',
+        '[2] Nghị định 65/2023/NĐ-CP của Chính phủ',
+        'Điều 72; Khoản 4',
+        'URL: https://vbpl.vn/van-ban/chi-tiet/164372',
+      ].join('\n')
+      const handleSelect = vi.fn()
+
+      render(<MessageContent content={text} onSelectCitation={handleSelect} />)
+
+      // Khối nguồn thô bị ẩn khỏi bubble, chỉ còn câu trả lời
+      expect(
+        screen.getByText(/Hành vi xâm phạm quyền đối với sáng chế/),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/Luật 50\/2005\/QH11/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Nghị định 65\/2023/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/URL: https:\/\/vbpl\.vn/)).not.toBeInTheDocument()
+
+      // Badge [1] mang theo metadata parse từ khối nguồn để mở sidebar chi tiết
+      fireEvent.click(screen.getByRole('button', { name: /Trích dẫn 1/i }))
+      expect(handleSelect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          index: 1,
+          documentTitle: 'Luật 50/2005/QH11 của Quốc hội',
+          articleReference: 'Điều 126; Khoản 1',
+          sourceUrl: 'https://vbpl.vn/van-ban/chi-tiet/16748',
+        }),
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: /Trích dẫn 2/i }))
+      expect(handleSelect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          index: 2,
+          documentTitle: 'Nghị định 65/2023/NĐ-CP của Chính phủ',
+          articleReference: 'Điều 72; Khoản 4',
+          sourceUrl: 'https://vbpl.vn/van-ban/chi-tiet/164372',
+        }),
+      )
+    })
+
+    it('hides the raw Nguồn tham khảo block for lawyers too (nguồn mở qua badge [n])', () => {
+      const text = [
+        'Câu trả lời',
+        'Nội dung trả lời cho luật sư.',
+        '',
+        'Nguồn tham khảo',
+        '[1] Luật Đất đai 2024',
+        'Điều 45',
+      ].join('\n')
+
+      render(<MessageContent content={text} />)
+
+      expect(screen.getByText(/Nội dung trả lời cho luật sư/)).toBeInTheDocument()
+      expect(screen.queryByText(/Luật Đất đai 2024/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Điều 45/)).not.toBeInTheDocument()
+    })
   })
 
   describe('deduplicateMessages', () => {
@@ -701,313 +731,6 @@ describe('Chat Feature', () => {
       const deduplicated = deduplicateMessages(msgs)
       expect(deduplicated).toHaveLength(1)
       expect(deduplicated[0]?.content).toBe('Quyền sở hữu trí tuệ là gì')
-    })
-  })
-
-  describe('Attachment helpers & API', () => {
-    afterEach(() => {
-      vi.restoreAllMocks()
-    })
-
-    it('validates file extension, empty size, and max size', () => {
-      const validFile = new File(['abc'], 'hop-dong.pdf', { type: 'application/pdf' })
-      expect(validateAttachmentFile(validFile)).toEqual({ valid: true })
-
-      const emptyFile = new File([], 'empty.pdf', { type: 'application/pdf' })
-      expect(validateAttachmentFile(emptyFile).valid).toBe(false)
-
-      const unsupportedFile = new File(['exe'], 'malware.exe')
-      expect(validateAttachmentFile(unsupportedFile).valid).toBe(false)
-
-      const hugeFile = {
-        name: 'huge.pdf',
-        size: MAX_ATTACHMENT_SIZE_BYTES + 1,
-      } as File
-      expect(validateAttachmentFile(hugeFile).valid).toBe(false)
-    })
-
-    it('formats file size and maps processing status metadata', () => {
-      expect(formatFileSize(512)).toBe('512 B')
-      expect(formatFileSize(2048)).toBe('2.0 KB')
-      expect(formatFileSize(3 * 1024 * 1024)).toBe('3.0 MB')
-
-      expect(getAttachmentStatusMeta('Pending').isProcessing).toBe(true)
-      expect(getAttachmentStatusMeta('Processing').isProcessing).toBe(true)
-      expect(getAttachmentStatusMeta('Completed').label).toBe('Sẵn sàng')
-      expect(getAttachmentStatusMeta('Failed').tone).toBe('failed')
-    })
-
-    it('formats attachment upload error messages for duplicate, signature, and limit errors', () => {
-      const dupError = new ApiError('Duplicate', 400, {
-        code: 'DUPLICATE_FILE',
-        detail: 'This file has already been uploaded to this conversation.',
-      })
-      expect(formatAttachmentErrorMessage(dupError, 'doc.pdf')).toContain(
-        'đã được tải lên',
-      )
-
-      const sigError = new ApiError('Invalid', 400, {
-        code: 'INVALID_FILE_SIGNATURE',
-        detail:
-          'File signature does not match the file extension or file content is invalid.',
-      })
-      expect(formatAttachmentErrorMessage(sigError, 'bad.pdf')).toContain(
-        'không hợp lệ hoặc không khớp',
-      )
-
-      const limitError = new ApiError('Limit', 400, {
-        code: 'ATTACHMENT_LIMIT_EXCEEDED',
-        detail: 'A conversation can have at most 5 attachments.',
-      })
-      expect(formatAttachmentErrorMessage(limitError)).toContain(
-        'đạt giới hạn tối đa 5 tài liệu',
-      )
-
-      const sizeError = new ApiError('Too large', 413)
-      expect(formatAttachmentErrorMessage(sizeError, 'large.pdf')).toContain(
-        'vượt quá dung lượng tối đa 20 MB',
-      )
-    })
-
-    it('normalizes attachment payload and calls attachment endpoints', async () => {
-      const normalized = normalizeAttachment({
-        id: 'att-1',
-        conversation_id: 'conv-1',
-        user_id: 'user-1',
-        file_name: 'nghi-dinh.pdf',
-        file_size: 4096,
-        content_type: 'application/pdf',
-        processing_status: 'Completed',
-        token_count: 1500,
-        file_hash: 'sha256-xyz',
-        created_at: '2026-11-12T10:00:00Z',
-        updated_at: null,
-      })
-
-      expect(normalized.id).toBe('att-1')
-      expect(normalized.fileName).toBe('nghi-dinh.pdf')
-      expect(normalized.tokenCount).toBe(1500)
-
-      const postFormSpy = vi
-        .spyOn(apiClient, 'postForm')
-        .mockResolvedValueOnce(normalized)
-      const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce([normalized])
-      const deleteSpy = vi.spyOn(apiClient, 'delete').mockResolvedValueOnce(undefined)
-
-      const file = new File(['content'], 'nghi-dinh.pdf', { type: 'application/pdf' })
-      const uploaded = await chatApi.uploadAttachment('conv-1', file)
-      expect(uploaded.id).toBe('att-1')
-      expect(postFormSpy).toHaveBeenCalledWith(
-        '/conversations/conv-1/attachments',
-        expect.any(FormData),
-        undefined,
-      )
-
-      const list = await chatApi.getAttachments('conv-1')
-      expect(list).toHaveLength(1)
-      expect(getSpy).toHaveBeenCalledWith('/conversations/conv-1/attachments')
-
-      await chatApi.deleteAttachment('conv-1', 'att-1')
-      expect(deleteSpy).toHaveBeenCalledWith('/conversations/conv-1/attachments/att-1')
-    })
-  })
-
-  describe('AttachmentDrawer & ChatInput attachments UI', () => {
-    const sampleAttachments: ConversationAttachment[] = [
-      {
-        id: 'att-1',
-        conversationId: 'conv-1',
-        userId: 'user-1',
-        fileName: 'Hop-dong-lao-dong.pdf',
-        fileSize: 204800,
-        contentType: 'application/pdf',
-        processingStatus: 'Completed',
-        tokenCount: 1240,
-        fileHash: 'abc123def456',
-        createdAt: '2026-11-12T10:00:00Z',
-        updatedAt: '2026-11-12T10:01:00Z',
-      },
-      {
-        id: 'att-2',
-        conversationId: 'conv-1',
-        userId: 'user-1',
-        fileName: 'Phu-luc-01.docx',
-        fileSize: 51200,
-        contentType:
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        processingStatus: 'Processing',
-        tokenCount: null,
-        fileHash: null,
-        createdAt: '2026-11-12T10:05:00Z',
-        updatedAt: null,
-      },
-    ]
-
-    it('renders attachments, filters by search, expands system metadata, and triggers callbacks', () => {
-      const onUploadFiles = vi.fn()
-      const onDelete = vi.fn()
-      const onDownload = vi.fn()
-
-      render(
-        <AttachmentDrawer
-          open
-          onOpenChange={vi.fn()}
-          attachments={sampleAttachments}
-          isLoading={false}
-          uploadTasks={[
-            {
-              tempId: 'tmp-1',
-              fileName: 'Bien-ban.pdf',
-              fileSize: 10240,
-              progress: 45,
-              status: 'uploading',
-            },
-          ]}
-          onUploadFiles={onUploadFiles}
-          onDelete={onDelete}
-          onDownload={onDownload}
-        />,
-      )
-
-      expect(screen.getByText('Hop-dong-lao-dong.pdf')).toBeInTheDocument()
-      expect(screen.getByText('Phu-luc-01.docx')).toBeInTheDocument()
-      expect(screen.getByText('Bien-ban.pdf')).toBeInTheDocument()
-
-      // Expand metadata of first attachment
-      const metadataButtons = screen.getAllByRole('button', {
-        name: /Metadata hệ thống/i,
-      })
-      fireEvent.click(metadataButtons[0]!)
-      expect(screen.getByText('abc123def456')).toBeInTheDocument()
-
-      // Search filters list
-      const searchInput = screen.getByLabelText('Tìm kiếm tài liệu')
-      fireEvent.change(searchInput, { target: { value: 'Hop-dong' } })
-      expect(screen.getByText('Hop-dong-lao-dong.pdf')).toBeInTheDocument()
-      expect(screen.queryByText('Phu-luc-01.docx')).not.toBeInTheDocument()
-
-      // Download & delete actions
-      fireEvent.click(screen.getByRole('button', { name: /Tải về/i }))
-      expect(onDownload).toHaveBeenCalledWith(sampleAttachments[0])
-
-      fireEvent.click(
-        screen.getByRole('button', { name: /Xóa tài liệu Hop-dong-lao-dong\.pdf/i }),
-      )
-      expect(onDelete).toHaveBeenCalledWith('att-1')
-
-      // Upload via file input
-      const fileInput = screen.getByLabelText('Chọn tệp tài liệu tải lên')
-      const testFile = new File(['hello'], 'new-doc.pdf', { type: 'application/pdf' })
-      fireEvent.change(fileInput, { target: { files: [testFile] } })
-      expect(onUploadFiles).toHaveBeenCalledTimes(1)
-    })
-
-    it('renders attachment chips and attach button in ChatInput', () => {
-      const onSend = vi.fn()
-      const onUploadFiles = vi.fn()
-      const onDeleteAttachment = vi.fn()
-      const onOpenAttachments = vi.fn()
-
-      render(
-        <ChatInput
-          onSend={onSend}
-          attachments={[sampleAttachments[0]!]}
-          onUploadFiles={onUploadFiles}
-          onDeleteAttachment={onDeleteAttachment}
-          onOpenAttachments={onOpenAttachments}
-        />,
-      )
-
-      expect(screen.getByText('Hop-dong-lao-dong.pdf')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /Đính kèm/i })).toBeInTheDocument()
-
-      fireEvent.click(
-        screen.getByRole('button', { name: /Gỡ tài liệu Hop-dong-lao-dong\.pdf/i }),
-      )
-      expect(onDeleteAttachment).toHaveBeenCalledWith('att-1')
-
-      const fileInput = screen.getByLabelText('Đính kèm tài liệu')
-      const testFile = new File(['abc'], 'van-ban.txt', { type: 'text/plain' })
-      fireEvent.change(fileInput, { target: { files: [testFile] } })
-      expect(onUploadFiles).toHaveBeenCalledTimes(1)
-    })
-
-    it('renders all 5 attachments inside scrollable drawer and clears failed upload tasks', () => {
-      const fiveAttachments: ConversationAttachment[] = Array.from(
-        { length: 5 },
-        (_, i) => ({
-          id: `att-${i + 1}`,
-          conversationId: 'conv-1',
-          userId: 'user-1',
-          fileName: `Tai-lieu-${i + 1}.pdf`,
-          fileSize: 1024 * (i + 1),
-          contentType: 'application/pdf',
-          processingStatus: 'Completed',
-          tokenCount: 100 * (i + 1),
-          fileHash: `hash-${i + 1}`,
-          createdAt: '2026-11-12T10:00:00Z',
-          updatedAt: null,
-        }),
-      )
-      const onClearFailedUploadTasks = vi.fn()
-
-      render(
-        <AttachmentDrawer
-          open
-          onOpenChange={vi.fn()}
-          attachments={fiveAttachments}
-          isLoading={false}
-          uploadTasks={[
-            {
-              tempId: 'err-1',
-              fileName: 'Loi.png',
-              fileSize: 500,
-              progress: 0,
-              status: 'error',
-              error: 'A conversation can have at most 5 attachments.',
-            },
-          ]}
-          onUploadFiles={vi.fn()}
-          onDelete={vi.fn()}
-          onDownload={vi.fn()}
-          onClearFailedUploadTasks={onClearFailedUploadTasks}
-        />,
-      )
-
-      for (let i = 1; i <= 5; i += 1) {
-        expect(screen.getByText(`Tai-lieu-${i}.pdf`)).toBeInTheDocument()
-      }
-
-      const clearBtn = screen.getByRole('button', { name: /Xóa thông báo lỗi/i })
-      fireEvent.click(clearBtn)
-      expect(onClearFailedUploadTasks).toHaveBeenCalledTimes(1)
-    })
-
-    it('renders dedicated Quản lý tài liệu button below Cuộc trò chuyện mới in ChatSidebar', () => {
-      const onOpenAttachments = vi.fn()
-
-      render(
-        <MemoryRouter>
-          <ChatSidebar
-            conversations={[]}
-            activeId={null}
-            onSelect={vi.fn()}
-            onNewChat={vi.fn()}
-            onDelete={vi.fn()}
-            onOpenAttachments={onOpenAttachments}
-            attachmentsCount={5}
-          />
-        </MemoryRouter>,
-      )
-
-      const newChatBtn = screen.getByRole('button', { name: /Cuộc trò chuyện mới/i })
-      const manageDocsBtn = screen.getByRole('button', { name: /Quản lý tài liệu/i })
-      expect(newChatBtn).toBeInTheDocument()
-      expect(manageDocsBtn).toBeInTheDocument()
-      expect(manageDocsBtn).toHaveTextContent('5')
-
-      fireEvent.click(manageDocsBtn)
-      expect(onOpenAttachments).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1354,7 +1077,7 @@ describe('Chat Feature', () => {
         screen.getByText('Trợ lý AI Pháp luật Đa Tác tử (Multi-Agent)'),
       ).toBeInTheDocument()
       expect(
-        screen.getByText(/Chiến lược phản biện & luận cứ tranh tụng/i),
+        screen.getByText(/Chiến lược giải quyết tranh chấp xâm phạm quyền nhãn hiệu/i),
       ).toBeInTheDocument()
 
       // Loading state for Lawyer
@@ -1388,12 +1111,46 @@ describe('Chat Feature', () => {
       ).toBeInTheDocument()
     })
 
-    it('renders lawyer-specific quick chips and placeholder in ChatInput', () => {
+    it('hides the parsed Nguồn tham khảo block for lawyers; sources open via citation badge', () => {
+      const assistantMsg: ConversationMessage = {
+        id: 'asst-2',
+        conversationId: 'c1',
+        role: 'assistant',
+        content: [
+          'Câu trả lời',
+          'Hành vi xâm phạm quyền sáng chế bị xử phạt.[1]',
+          '',
+          'Nguồn tham khảo',
+          '[1] Luật 50/2005/QH11 của Quốc hội',
+          'Điều 126; Khoản 1',
+          'URL: https://vbpl.vn/van-ban/chi-tiet/16748',
+        ].join('\n'),
+        citations: null,
+        createdAt: '2026-11-20T10:00:00Z',
+      }
+      const handleSelect = vi.fn()
+
+      render(<MessageItem message={assistantMsg} isLawyer={true} onSelectCitation={handleSelect} />)
+
+      // Khối nguồn thô và lưới thẻ đều bị ẩn; nguồn chỉ mở qua badge [n]
+      expect(screen.queryByText(/URL: https:\/\/vbpl\.vn/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Căn cứ pháp lý viện dẫn')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Luật 50\/2005\/QH11/)).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: /Trích dẫn 1/i }))
+      expect(handleSelect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          index: 1,
+          documentTitle: 'Luật 50/2005/QH11 của Quốc hội',
+          articleReference: 'Điều 126; Khoản 1',
+          sourceUrl: 'https://vbpl.vn/van-ban/chi-tiet/16748',
+        }),
+      )
+    })
+
+    it('renders lawyer-specific placeholder in ChatInput', () => {
       render(<ChatInput onSend={vi.fn()} isLawyer={true} />)
 
-      expect(screen.getByText('Phân tích rủi ro & đa góc nhìn')).toBeInTheDocument()
-      expect(screen.getByText('Luận cứ tranh tụng & phản biện')).toBeInTheDocument()
-      expect(screen.getByText('Thẩm định điều khoản & tiền lệ')).toBeInTheDocument()
       expect(
         screen.getByPlaceholderText(
           'Mô tả vụ việc, yêu cầu tư vấn chuyên sâu hoặc chiến lược tranh tụng...',

@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Copy,
   Pencil,
-  Scale,
   Sparkles,
   User,
 } from 'lucide-react'
@@ -15,7 +14,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { CitationCard, type CitationItem } from '@/features/citation'
+import type { CitationItem } from '@/features/citation'
 import { cn } from '@/lib/utils'
 import type { CompletedThinking } from '../hooks/use-chat'
 import type { ConversationMessage } from '../types/chat.types'
@@ -62,6 +61,8 @@ export function MessageItem({
   const totalBranches = branches.length
   const activeBranchIndex = message.activeBranchIndex ?? 0
   const hasBranches = totalBranches > 1
+
+  // Nguồn xem qua sidebar khi bấm badge [n] trong MessageContent; không còn lưới thẻ dưới tin nhắn.
 
   // Đồng bộ editContent khi message thay đổi
   React.useEffect(() => {
@@ -320,39 +321,8 @@ export function MessageItem({
                 content={message.content}
                 citations={message.citations}
                 onSelectCitation={onSelectCitation}
-                isLawyer={isLawyer}
               />
 
-              {/* Citations section if provided (luật sư; user thường bấm [Rn]) */}
-              {isLawyer && message.citations && message.citations.length > 0 && (
-                <div className="border-border/60 mt-4 border-t pt-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <div className="text-foreground flex items-center gap-1.5 text-xs font-semibold">
-                      <Scale className="text-primary size-3.5" />
-                      <span>Căn cứ pháp lý viện dẫn</span>
-                      <Badge
-                        variant="secondary"
-                        className="h-4 px-1.5 py-0 text-[10px] font-normal"
-                      >
-                        {message.citations.length}
-                      </Badge>
-                    </div>
-                    <span className="text-muted-foreground text-[10px]">
-                      Bấm vào để xem toàn văn trích đoạn
-                    </span>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {message.citations.map((citation) => (
-                      <CitationCard
-                        key={citation.id || `cit-${citation.index}`}
-                        citation={citation}
-                        onSelect={onSelectCitation}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>
