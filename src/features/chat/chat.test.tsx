@@ -191,6 +191,32 @@ describe('Chat Feature', () => {
       expect(normalized.citations?.[0]?.documentTitle).toBe('Luật Đất đai')
     })
 
+    it('unwraps the {"citations": [...]} wrapper persisted by BE and keeps citedText', () => {
+      const raw = {
+        id: 'msg-9',
+        conversationId: 'conv-9',
+        role: 'assistant',
+        content: 'Câu trả lời',
+        // BE lưu nguyên event data của AI nên citations bị bọc trong một object
+        citations: {
+          citations: [
+            {
+              id: 'cit-1',
+              index: 1,
+              documentTitle: 'Luật 50/2005/QH11',
+              citedText: 'Toàn văn điều luật được trích dẫn.',
+            },
+          ],
+        },
+        createdAt: '2026-12-27T06:30:41Z',
+      }
+
+      const normalized = normalizeMessage(raw)
+      expect(Array.isArray(normalized.citations)).toBe(true)
+      expect(normalized.citations).toHaveLength(1)
+      expect(normalized.citations?.[0]?.citedText).toBe('Toàn văn điều luật được trích dẫn.')
+    })
+
     it('normalizes parentMessageId from parentMessageId and parent_message_id', () => {
       const msg1 = normalizeMessage({
         id: 'msg-1',

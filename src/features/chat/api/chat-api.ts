@@ -110,6 +110,12 @@ export function normalizeMessage(raw: unknown): ConversationMessage {
       citations = null
     }
   }
+  // BE lưu nguyên event data của AI nên JSON có thể bọc thừa lớp {"citations": [...]}:
+  // unwrap về mảng để badge [n] có citedText (toàn văn trích đoạn) khi mở drawer.
+  if (citations && typeof citations === 'object' && !Array.isArray(citations)) {
+    const inner = (citations as Record<string, unknown>).citations
+    citations = Array.isArray(inner) ? inner : null
+  }
 
   const roleStr = String(m.role || '').toLowerCase()
   const role: 'user' | 'assistant' = roleStr === 'assistant' ? 'assistant' : 'user'
