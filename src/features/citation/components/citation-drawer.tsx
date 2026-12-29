@@ -87,7 +87,7 @@ export function CitationDrawer({ citation, open, onOpenChange }: CitationDrawerP
             )}
           </SheetHeader>
 
-          <ScrollArea className="flex-1 p-6">
+          <ScrollArea className="min-h-0 flex-1 p-6">
             <div className="space-y-6">
               {/* Information Grid */}
               <div className="bg-muted/40 border-border/50 grid grid-cols-2 gap-3 rounded-lg border p-3 text-xs">
