@@ -24,6 +24,8 @@ export interface ThinkingStep {
   label: string
   /** Thời điểm nhận event (epoch ms) */
   at: number
+  /** Chi tiết nghiệp vụ của bước (vd: các ý được tách, số căn cứ tìm thấy) */
+  details?: string[]
 }
 
 export interface CompletedThinking {
@@ -869,16 +871,25 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
             },
             onStatus: (status) => {
               receivedAnyEvent = true
+              const details =
+                Array.isArray(status.detail?.lines) && status.detail.lines.length > 0
+                  ? status.detail.lines.filter((line) => typeof line === 'string' && line.trim().length > 0)
+                  : undefined
               const step: ThinkingStep = {
                 stage: status.stage,
                 label: status.label || status.stage,
                 at: Date.now(),
+                ...(details ? { details } : {}),
               }
               const prevSteps = streamingStepsRef.current
-              // Bỏ qua event trùng nhãn liên tiếp (nhiều node cùng stage)
+              // Bỏ qua event trùng nhãn liên tiếp khi không có chi tiết mới
+              // (nhiều node cùng stage); giữ event có chi tiết để thấy từng vòng.
+              const prev = prevSteps[prevSteps.length - 1]
               if (
-                prevSteps.length > 0 &&
-                prevSteps[prevSteps.length - 1]?.label === step.label
+                prev &&
+                prev.label === step.label &&
+                !step.details &&
+                !(prev.details && prev.details.length > 0)
               ) {
                 return
               }

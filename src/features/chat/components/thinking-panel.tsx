@@ -73,13 +73,22 @@ export function ThinkingPanel({
           {steps.map((step, index) => {
             const isCurrent = active && index === steps.length - 1
             return (
-              <div key={`${step.at}-${index}`} className="flex items-start gap-1.5">
-                {isCurrent ? (
-                  <Loader2 className="mt-0.5 size-3 shrink-0 animate-spin" />
-                ) : (
-                  <span className="mt-1.5 size-1 shrink-0 rounded-full bg-current opacity-50" />
+              <div key={`${step.at}-${index}`}>
+                <div className="flex items-start gap-1.5">
+                  {isCurrent ? (
+                    <Loader2 className="mt-0.5 size-3 shrink-0 animate-spin" />
+                  ) : (
+                    <span className="mt-1.5 size-1 shrink-0 rounded-full bg-current opacity-50" />
+                  )}
+                  <span>{step.label}</span>
+                </div>
+                {step.details && step.details.length > 0 && (
+                  <div className="text-muted-foreground/70 mt-0.5 ml-[18px] space-y-0.5">
+                    {step.details.map((line, lineIndex) => (
+                      <div key={`${step.at}-${index}-${lineIndex}`}>{line}</div>
+                    ))}
+                  </div>
                 )}
-                <span>{step.label}</span>
               </div>
             )
           })}

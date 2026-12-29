@@ -324,6 +324,8 @@ export interface ChatStreamStatus {
   stage: string
   label: string
   at: string
+  /** Chi tiết nghiệp vụ của bước (dòng phụ hiển thị trong panel thinking) */
+  detail?: { lines?: string[] }
 }
 
 export interface ChatStreamDone {
