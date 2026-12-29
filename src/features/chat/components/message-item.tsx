@@ -241,7 +241,7 @@ export function MessageItem({
             isEditing
               ? 'bg-card border-border/80 text-foreground w-full min-w-[280px] border sm:min-w-[420px]'
               : isUser
-                ? 'bg-primary text-primary-foreground rounded-tr-xs'
+                ? 'bg-primary text-primary-foreground rounded-tr-xs selection:bg-primary-foreground selection:text-primary'
                 : 'bg-card border-border/80 text-foreground rounded-tl-xs border',
           )}
         >
