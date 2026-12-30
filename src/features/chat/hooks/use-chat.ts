@@ -11,7 +11,7 @@ import {
   generateAssistantReply,
   normalizeMessage,
 } from '../api/chat-api'
-import type { ChatStreamDone } from '../api/chat-api'
+import type { ChatStreamDone, ChatStreamDetailItem } from '../api/chat-api'
 import type {
   Conversation,
   ConversationMessage,
@@ -26,6 +26,8 @@ export interface ThinkingStep {
   at: number
   /** Chi tiết nghiệp vụ của bước (vd: các ý được tách, số căn cứ tìm thấy) */
   details?: string[]
+  /** Mục con bấm sổ được: chi tiết đầy đủ (toàn văn căn cứ, đánh giá, kiểm chứng) */
+  items?: ChatStreamDetailItem[]
 }
 
 export interface CompletedThinking {
@@ -875,22 +877,33 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
                 Array.isArray(status.detail?.lines) && status.detail.lines.length > 0
                   ? status.detail.lines.filter((line) => typeof line === 'string' && line.trim().length > 0)
                   : undefined
+              const rawItems = Array.isArray(status.detail?.items) ? status.detail.items : []
+              const items = rawItems
+                .filter(
+                  (item): item is ChatStreamDetailItem =>
+                    Boolean(item) &&
+                    typeof item.title === 'string' &&
+                    item.title.trim().length > 0 &&
+                    typeof item.body === 'string' &&
+                    item.body.trim().length > 0,
+                )
+                .map((item) => ({ title: item.title, body: item.body }))
               const step: ThinkingStep = {
                 stage: status.stage,
                 label: status.label || status.stage,
                 at: Date.now(),
                 ...(details ? { details } : {}),
+                ...(items.length > 0 ? { items } : {}),
               }
               const prevSteps = streamingStepsRef.current
               // Bỏ qua event trùng nhãn liên tiếp khi không có chi tiết mới
               // (nhiều node cùng stage); giữ event có chi tiết để thấy từng vòng.
               const prev = prevSteps[prevSteps.length - 1]
-              if (
-                prev &&
-                prev.label === step.label &&
-                !step.details &&
-                !(prev.details && prev.details.length > 0)
-              ) {
+              const hasDetail =
+                (step.details && step.details.length > 0) || (step.items && step.items.length > 0)
+              const prevHasDetail =
+                (prev?.details && prev.details.length > 0) || (prev?.items && prev.items.length > 0)
+              if (prev && prev.label === step.label && !hasDetail && !prevHasDetail) {
                 return
               }
               const nextSteps = [...prevSteps, step]

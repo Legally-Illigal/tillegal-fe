@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Atom, ChevronDown, Loader2 } from 'lucide-react'
+import { Atom, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { CompletedThinking, ThinkingStep } from '../hooks/use-chat'
 
@@ -18,6 +18,34 @@ function formatDuration(durationMs: number): string {
   if (seconds < 60) return `${seconds} giây`
   const minutes = Math.floor(seconds / 60)
   return `${minutes} phút ${seconds % 60} giây`
+}
+
+/** Mục con bấm sổ được: hiện tiêu đề gọn, mở ra xem nội dung đầy đủ (kiểu tool call). */
+function DetailItemRow({ item }: { item: { title: string; body: string } }) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="text-muted-foreground/80 hover:text-muted-foreground flex w-full items-start gap-1 text-left transition-colors"
+        aria-expanded={open}
+      >
+        <ChevronRight
+          className={cn(
+            'mt-0.5 size-3 shrink-0 transition-transform duration-150',
+            open && 'rotate-90',
+          )}
+        />
+        <span className="min-w-0 flex-1 break-words">{item.title}</span>
+      </button>
+      {open && (
+        <div className="bg-muted/40 border-border/50 mt-0.5 ml-4 max-h-72 overflow-y-auto rounded-sm border px-2 py-1.5 text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+          {item.body}
+        </div>
+      )}
+    </div>
+  )
 }
 
 /**
@@ -86,6 +114,13 @@ export function ThinkingPanel({
                   <div className="text-muted-foreground/70 mt-0.5 ml-[18px] space-y-0.5">
                     {step.details.map((line, lineIndex) => (
                       <div key={`${step.at}-${index}-${lineIndex}`}>{line}</div>
+                    ))}
+                  </div>
+                )}
+                {step.items && step.items.length > 0 && (
+                  <div className="text-muted-foreground/75 mt-1 ml-[18px] space-y-0.5">
+                    {step.items.map((item, itemIndex) => (
+                      <DetailItemRow key={`${step.at}-${index}-${itemIndex}-${item.title}`} item={item} />
                     ))}
                   </div>
                 )}

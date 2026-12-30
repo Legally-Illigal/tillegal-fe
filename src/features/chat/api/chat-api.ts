@@ -320,12 +320,18 @@ export interface ChatStreamMeta {
   as_of_date: string
 }
 
+/** Mục con bấm sổ được trong panel thinking (chi tiết đầy đủ của bước) */
+export interface ChatStreamDetailItem {
+  title: string
+  body: string
+}
+
 export interface ChatStreamStatus {
   stage: string
   label: string
   at: string
   /** Chi tiết nghiệp vụ của bước (dòng phụ hiển thị trong panel thinking) */
-  detail?: { lines?: string[] }
+  detail?: { lines?: string[]; items?: ChatStreamDetailItem[] }
 }
 
 export interface ChatStreamDone {
