@@ -12,10 +12,7 @@ import {
   normalizeMessage,
 } from '../api/chat-api'
 import type { ChatStreamDone, ChatStreamDetailItem } from '../api/chat-api'
-import type {
-  Conversation,
-  ConversationMessage,
-} from '../types/chat.types'
+import type { Conversation, ConversationMessage } from '../types/chat.types'
 import { isLawyerUser } from '../utils/workflow-helpers'
 import { buildMessageThread } from '../utils/message-tree'
 
@@ -875,9 +872,13 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
               receivedAnyEvent = true
               const details =
                 Array.isArray(status.detail?.lines) && status.detail.lines.length > 0
-                  ? status.detail.lines.filter((line) => typeof line === 'string' && line.trim().length > 0)
+                  ? status.detail.lines.filter(
+                      (line) => typeof line === 'string' && line.trim().length > 0,
+                    )
                   : undefined
-              const rawItems = Array.isArray(status.detail?.items) ? status.detail.items : []
+              const rawItems = Array.isArray(status.detail?.items)
+                ? status.detail.items
+                : []
               const items = rawItems
                 .filter(
                   (item): item is ChatStreamDetailItem =>
@@ -900,9 +901,11 @@ export function useChat(initialConversationId?: string | null): UseChatReturn {
               // (nhiều node cùng stage); giữ event có chi tiết để thấy từng vòng.
               const prev = prevSteps[prevSteps.length - 1]
               const hasDetail =
-                (step.details && step.details.length > 0) || (step.items && step.items.length > 0)
+                (step.details && step.details.length > 0) ||
+                (step.items && step.items.length > 0)
               const prevHasDetail =
-                (prev?.details && prev.details.length > 0) || (prev?.items && prev.items.length > 0)
+                (prev?.details && prev.details.length > 0) ||
+                (prev?.items && prev.items.length > 0)
               if (prev && prev.label === step.label && !hasDetail && !prevHasDetail) {
                 return
               }
