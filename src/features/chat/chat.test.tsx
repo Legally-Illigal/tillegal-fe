@@ -4,11 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CitationItem } from '@/features/citation'
 import { apiClient } from '@/lib/api/client'
 import { ApiError } from '@/lib/api/types'
-import {
-  chatApi,
-  normalizeConversation,
-  normalizeMessage,
-} from './api/chat-api'
+import { chatApi, normalizeConversation, normalizeMessage } from './api/chat-api'
 import { ChatCheckpoints } from './components/chat-checkpoints'
 import { ChatInput } from './components/chat-input'
 import { ChatSidebar } from './components/chat-sidebar'
@@ -214,7 +210,9 @@ describe('Chat Feature', () => {
       const normalized = normalizeMessage(raw)
       expect(Array.isArray(normalized.citations)).toBe(true)
       expect(normalized.citations).toHaveLength(1)
-      expect(normalized.citations?.[0]?.citedText).toBe('Toàn văn điều luật được trích dẫn.')
+      expect(normalized.citations?.[0]?.citedText).toBe(
+        'Toàn văn điều luật được trích dẫn.',
+      )
     })
 
     it('normalizes parentMessageId from parentMessageId and parent_message_id', () => {
@@ -1156,7 +1154,13 @@ describe('Chat Feature', () => {
       }
       const handleSelect = vi.fn()
 
-      render(<MessageItem message={assistantMsg} isLawyer={true} onSelectCitation={handleSelect} />)
+      render(
+        <MessageItem
+          message={assistantMsg}
+          isLawyer={true}
+          onSelectCitation={handleSelect}
+        />,
+      )
 
       // Khối nguồn thô và lưới thẻ đều bị ẩn; nguồn chỉ mở qua badge [n]
       expect(screen.queryByText(/URL: https:\/\/vbpl\.vn/)).not.toBeInTheDocument()

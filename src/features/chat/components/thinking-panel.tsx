@@ -40,7 +40,7 @@ function DetailItemRow({ item }: { item: { title: string; body: string } }) {
         <span className="min-w-0 flex-1 break-words">{item.title}</span>
       </button>
       {open && (
-        <div className="bg-muted/40 border-border/50 mt-0.5 ml-4 max-h-72 overflow-y-auto rounded-sm border px-2 py-1.5 text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+        <div className="bg-muted/40 border-border/50 mt-0.5 ml-4 max-h-72 overflow-y-auto rounded-sm border px-2 py-1.5 text-[11px] leading-relaxed break-words whitespace-pre-wrap">
           {item.body}
         </div>
       )}
@@ -120,7 +120,10 @@ export function ThinkingPanel({
                 {step.items && step.items.length > 0 && (
                   <div className="text-muted-foreground/75 mt-1 ml-[18px] space-y-0.5">
                     {step.items.map((item, itemIndex) => (
-                      <DetailItemRow key={`${step.at}-${index}-${itemIndex}-${item.title}`} item={item} />
+                      <DetailItemRow
+                        key={`${step.at}-${index}-${itemIndex}-${item.title}`}
+                        item={item}
+                      />
                     ))}
                   </div>
                 )}
