@@ -10,7 +10,7 @@ export function MainLayout() {
   return (
     <div
       className={cn(
-        'bg-background text-foreground selection:bg-primary/20 selection:text-primary flex flex-col antialiased',
+        'bg-background text-foreground selection:bg-foreground selection:text-background flex flex-col antialiased',
         isChat ? 'h-dvh overflow-hidden' : 'min-h-screen',
       )}
     >

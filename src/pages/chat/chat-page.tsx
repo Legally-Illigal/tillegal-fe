@@ -4,7 +4,6 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  Paperclip,
   Pencil,
   Plus,
   Scale,
@@ -28,7 +27,6 @@ import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet'
 import { useAuth } from '@/features/auth'
 import {
-  AttachmentDrawer,
   ChatCheckpoints,
   ChatInput,
   ChatSidebar,
@@ -43,7 +41,6 @@ export function ChatPage() {
   const { user } = useAuth()
   const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false)
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = React.useState(false)
-  const [isAttachmentDrawerOpen, setIsAttachmentDrawerOpen] = React.useState(false)
   const [isEditingHeaderTitle, setIsEditingHeaderTitle] = React.useState(false)
   const [headerTitle, setHeaderTitle] = React.useState('')
   const [isConfirmingDeleteHeader, setIsConfirmingDeleteHeader] = React.useState(false)
@@ -54,16 +51,9 @@ export function ChatPage() {
     activeConversationId,
     activeConversation,
     messages,
-    attachments,
-    isAttachmentsLoading,
-    uploadTasks,
-    isUploadingAttachment,
-    deletingAttachmentIds,
-    downloadingAttachmentId,
     isLoading,
     isLawyer,
     selectedCitation,
-    selectedMessageCitations,
     isCitationDrawerOpen,
     setIsCitationDrawerOpen,
     selectCitation,
@@ -80,13 +70,6 @@ export function ChatPage() {
     editMessage,
     editMessageInPlace,
     switchMessageBranch,
-    uploadAttachments,
-    refreshAttachments,
-    refreshAttachmentDetail,
-    deleteAttachment,
-    downloadAttachment,
-    dismissUploadTask,
-    clearFailedUploadTasks,
   } = useChat()
 
   React.useEffect(() => {
@@ -129,9 +112,6 @@ export function ChatPage() {
           onNewChat={createNewChat}
           onDelete={deleteConversation}
           onRename={updateConversationTitle}
-          onOpenAttachments={() => setIsAttachmentDrawerOpen(true)}
-          attachmentsCount={attachments.length}
-          isUploadingAttachment={isUploadingAttachment}
           className="w-full"
         />
       </aside>
@@ -184,12 +164,6 @@ export function ChatPage() {
                   }}
                   onDelete={deleteConversation}
                   onRename={updateConversationTitle}
-                  onOpenAttachments={() => {
-                    setIsMobileSidebarOpen(false)
-                    setIsAttachmentDrawerOpen(true)
-                  }}
-                  attachmentsCount={attachments.length}
-                  isUploadingAttachment={isUploadingAttachment}
                   className="h-full w-full border-r-0"
                 />
               </SheetContent>
@@ -306,25 +280,6 @@ export function ChatPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setIsAttachmentDrawerOpen(true)}
-              className="h-8 gap-1.5 text-xs"
-            >
-              <Paperclip className="size-3.5" />
-              <span className="hidden sm:inline">Tài liệu</span>
-              {(attachments.length > 0 || isUploadingAttachment) && (
-                <Badge
-                  variant="secondary"
-                  className="bg-primary/10 text-primary px-1.5 py-0 text-[10px]"
-                >
-                  {attachments.length}
-                </Badge>
-              )}
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
               onClick={createNewChat}
               className="h-8 gap-1 text-xs"
             >
@@ -362,12 +317,6 @@ export function ChatPage() {
             onSend={sendMessage}
             isLoading={isLoading}
             onStop={stopStreaming}
-            attachments={attachments}
-            uploadTasks={uploadTasks}
-            isUploadingAttachment={isUploadingAttachment}
-            onUploadFiles={uploadAttachments}
-            onOpenAttachments={() => setIsAttachmentDrawerOpen(true)}
-            onDeleteAttachment={deleteAttachment}
             isLawyer={isLawyer}
           />
           <LegalDisclaimer />
@@ -377,28 +326,8 @@ export function ChatPage() {
       {/* Citation Slide-over Drawer */}
       <CitationDrawer
         citation={selectedCitation}
-        citations={selectedMessageCitations}
-        onSelectCitation={selectCitation}
         open={isCitationDrawerOpen}
         onOpenChange={setIsCitationDrawerOpen}
-      />
-
-      {/* Conversation Attachments Drawer */}
-      <AttachmentDrawer
-        open={isAttachmentDrawerOpen}
-        onOpenChange={setIsAttachmentDrawerOpen}
-        attachments={attachments}
-        isLoading={isAttachmentsLoading}
-        uploadTasks={uploadTasks}
-        deletingIds={deletingAttachmentIds}
-        downloadingId={downloadingAttachmentId}
-        onUploadFiles={uploadAttachments}
-        onRefresh={refreshAttachments}
-        onRefreshDetail={refreshAttachmentDetail}
-        onDelete={deleteAttachment}
-        onDownload={downloadAttachment}
-        onDismissUploadTask={dismissUploadTask}
-        onClearFailedUploadTasks={clearFailedUploadTasks}
       />
 
       {/* Confirmation Dialog on Delete Active Conversation from Header */}

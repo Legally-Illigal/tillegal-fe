@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Copy,
   Pencil,
-  Scale,
   Sparkles,
   User,
 } from 'lucide-react'
@@ -19,14 +18,13 @@ import type { CitationItem } from '@/features/citation'
 import { cn } from '@/lib/utils'
 import type { CompletedThinking } from '../hooks/use-chat'
 import type { ConversationMessage } from '../types/chat.types'
-import { mergeMessageCitations } from '../utils/citation-helpers'
 import { MessageContent } from './message-content'
 import { CompletedThinkingPanel } from './thinking-panel'
 
 export interface MessageItemProps {
   message: ConversationMessage
   thinking?: CompletedThinking | null
-  onSelectCitation?: (citation: CitationItem, allCitations?: CitationItem[]) => void
+  onSelectCitation?: (citation: CitationItem) => void
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>
   onEditInPlace?: (messageId: string, newContent: string) => Promise<void>
   onSwitchBranch?: (messageId: string, branchIndex: number) => void
@@ -64,20 +62,7 @@ export function MessageItem({
   const activeBranchIndex = message.activeBranchIndex ?? 0
   const hasBranches = totalBranches > 1
 
-  const messageCitations = React.useMemo(
-    () => (isUser ? [] : mergeMessageCitations(message.citations, message.content)),
-    [isUser, message.citations, message.content],
-  )
-
-  const handleSelectMessageCitation = React.useCallback(
-    (citation: CitationItem) => {
-      onSelectCitation?.(
-        citation,
-        messageCitations.length > 0 ? messageCitations : [citation],
-      )
-    },
-    [onSelectCitation, messageCitations],
-  )
+  // Nguồn xem qua sidebar khi bấm badge [n] trong MessageContent; không còn lưới thẻ dưới tin nhắn.
 
   // Đồng bộ editContent khi message thay đổi
   React.useEffect(() => {
@@ -256,7 +241,7 @@ export function MessageItem({
             isEditing
               ? 'bg-card border-border/80 text-foreground w-full min-w-[280px] border sm:min-w-[420px]'
               : isUser
-                ? 'bg-primary text-primary-foreground rounded-tr-xs'
+                ? 'bg-primary text-primary-foreground rounded-tr-xs selection:bg-primary-foreground selection:text-primary'
                 : 'bg-card border-border/80 text-foreground rounded-tl-xs border',
           )}
         >
@@ -334,10 +319,10 @@ export function MessageItem({
               )}
               <MessageContent
                 content={message.content}
-                citations={messageCitations}
-                onSelectCitation={handleSelectMessageCitation}
-                isLawyer={isLawyer}
+                citations={message.citations}
+                onSelectCitation={onSelectCitation}
               />
+
             </div>
           )}
         </div>
@@ -360,31 +345,6 @@ export function MessageItem({
                 <Copy className="size-3" />
               )}
             </Button>
-
-            {!isUser && messageCitations.length > 0 && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="text-primary hover:bg-primary/10 hover:text-primary h-6 gap-1 px-2 text-[11px] font-medium"
-                onClick={() => {
-                  const first = messageCitations[0]
-                  if (first) {
-                    handleSelectMessageCitation(first)
-                  }
-                }}
-                title="Mở danh sách căn cứ pháp lý viện dẫn"
-              >
-                <Scale className="size-3" />
-                <span>Căn cứ pháp lý</span>
-                <Badge
-                  variant="secondary"
-                  className="bg-primary/10 text-primary h-4 px-1 py-0 text-[10px] font-semibold"
-                >
-                  {messageCitations.length}
-                </Badge>
-              </Button>
-            )}
 
             {isUser && (onEditInPlace || onEditMessage) && (
               <Button

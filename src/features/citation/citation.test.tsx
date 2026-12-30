@@ -7,7 +7,6 @@ import {
   getCitationValidityMeta,
   CitationBadge,
   CitationCard,
-  CitationDrawer,
 } from './index'
 
 describe('Citation Feature', () => {
@@ -92,48 +91,6 @@ describe('Citation Feature', () => {
 
       const sourceLink = screen.getByTitle('Mở văn bản gốc')
       expect(sourceLink).toHaveAttribute('href', 'https://thuvienphapluat.vn/sample')
-    })
-  })
-
-  describe('CitationDrawer', () => {
-    const secondCitation: CitationItem = {
-      id: 'cit-002',
-      index: 2,
-      documentTitle: 'Bộ luật Dân sự 2015',
-      documentNumber: '91/2015/QH13',
-      articleReference: 'Điều 609',
-      sourceUrl: 'https://thuvienphapluat.vn/bl-dan-su-2015',
-      citedText: 'Cá nhân có quyền lập di chúc để định đoạt tài sản của mình...',
-      validityStatus: 'amended',
-    }
-
-    it('displays active citation details, validity status, and switches between all message citations', () => {
-      const handleSelect = vi.fn()
-      render(
-        <CitationDrawer
-          citation={{ ...sampleCitation, validityStatus: 'active' }}
-          citations={[{ ...sampleCitation, validityStatus: 'active' }, secondCitation]}
-          onSelectCitation={handleSelect}
-          open={true}
-          onOpenChange={vi.fn()}
-        />,
-      )
-
-      expect(screen.getByText('Căn cứ trích dẫn [1]')).toBeInTheDocument()
-      expect(screen.getAllByText('Còn hiệu lực').length).toBeGreaterThan(0)
-      expect(screen.getByText('Tất cả căn cứ pháp lý viện dẫn')).toBeInTheDocument()
-
-      const secondTab = screen.getByRole('button', {
-        name: /\[2\].*Bộ luật Dân sự 2015/i,
-      })
-      fireEvent.click(secondTab)
-
-      expect(handleSelect).toHaveBeenCalledWith(secondCitation)
-      expect(screen.getByText('Căn cứ trích dẫn [2]')).toBeInTheDocument()
-      expect(screen.getAllByText('Đã sửa đổi, bổ sung').length).toBeGreaterThan(0)
-      expect(screen.getAllByText(/Cá nhân có quyền lập di chúc/i).length).toBeGreaterThan(
-        0,
-      )
     })
   })
 })
