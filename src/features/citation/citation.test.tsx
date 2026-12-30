@@ -4,6 +4,7 @@ import {
   type CitationItem,
   getCitationDisplayTitle,
   getCitationReference,
+  getCitationValidityMeta,
   CitationBadge,
   CitationCard,
 } from './index'
@@ -35,6 +36,29 @@ describe('Citation Feature', () => {
 
       const partial: CitationItem = { index: 1, articleReference: 'Điều 12' }
       expect(getCitationReference(partial)).toBe('Điều 12')
+    })
+
+    it('returns validity labels for each validityStatus value', () => {
+      expect(getCitationValidityMeta('active')).toEqual({
+        label: 'Còn hiệu lực',
+        tone: 'active',
+      })
+      expect(getCitationValidityMeta('amended')).toEqual({
+        label: 'Đã sửa đổi, bổ sung',
+        tone: 'amended',
+      })
+      expect(getCitationValidityMeta('expired')).toEqual({
+        label: 'Hết hiệu lực',
+        tone: 'expired',
+      })
+      expect(getCitationValidityMeta('unknown')).toEqual({
+        label: 'Chưa rõ hiệu lực',
+        tone: 'unknown',
+      })
+      expect(getCitationValidityMeta(undefined)).toEqual({
+        label: 'Văn bản pháp luật hiện hành',
+        tone: 'active',
+      })
     })
   })
 

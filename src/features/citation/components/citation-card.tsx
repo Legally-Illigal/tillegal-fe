@@ -6,22 +6,33 @@ import {
   type CitationItem,
   getCitationDisplayTitle,
   getCitationReference,
+  getCitationValidityMeta,
 } from '../types/citation.types'
 
 export interface CitationCardProps {
   citation: CitationItem
   onSelect?: (citation: CitationItem) => void
+  isActive?: boolean
   className?: string
 }
 
-export function CitationCard({ citation, onSelect, className }: CitationCardProps) {
+export function CitationCard({
+  citation,
+  onSelect,
+  isActive = false,
+  className,
+}: CitationCardProps) {
   const title = getCitationDisplayTitle(citation)
   const reference = getCitationReference(citation)
+  const validity = citation.validityStatus
+    ? getCitationValidityMeta(citation.validityStatus)
+    : null
 
   return (
     <div
       className={cn(
         'group border-border/70 bg-card hover:border-primary/40 relative flex flex-col justify-between rounded-lg border p-3.5 text-xs transition-all hover:shadow-xs',
+        isActive && 'border-primary/60 bg-primary/5 ring-primary/20 ring-1',
         className,
       )}
     >
@@ -46,6 +57,26 @@ export function CitationCard({ citation, onSelect, className }: CitationCardProp
           <p className="text-muted-foreground mt-1 text-[11px] font-medium">
             {reference}
           </p>
+        )}
+
+        {validity && (
+          <div className="mt-1.5">
+            <Badge
+              variant="secondary"
+              className={cn(
+                'h-4 px-1.5 py-0 text-[10px] font-normal',
+                validity.tone === 'active' &&
+                  'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
+                validity.tone === 'amended' &&
+                  'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
+                validity.tone === 'expired' &&
+                  'bg-destructive/10 text-destructive dark:bg-destructive/20',
+                validity.tone === 'unknown' && 'bg-muted text-muted-foreground',
+              )}
+            >
+              {validity.label}
+            </Badge>
+          </div>
         )}
 
         {citation.citedText && (

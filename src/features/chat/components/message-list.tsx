@@ -28,7 +28,7 @@ export interface MessageListProps {
   thinkingByMessageId?: Record<string, CompletedThinking>
   /** Gửi lại câu hỏi sau khi luồng lỗi hoặc khi nhánh hiện tại chưa có phản hồi */
   onRetryStream?: (targetMessage?: ConversationMessage) => void
-  onSelectCitation?: (citation: CitationItem) => void
+  onSelectCitation?: (citation: CitationItem, allCitations?: CitationItem[]) => void
   onSelectScenario?: (query: string) => void
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>
   onEditInPlace?: (messageId: string, newContent: string) => Promise<void>
